@@ -293,16 +293,45 @@ export default function SettingsPage() {
           <section>
             <div className="flex items-center gap-2 mb-4">
               <Download className="h-4 w-4 text-primary" />
-              <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Manage Local Models</h2>
+              <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Local Models</h2>
             </div>
 
+            {/* Setup guide */}
+            <div className="mb-5 p-4 rounded-xl border border-border bg-muted/30 space-y-3">
+              <p className="text-xs font-semibold text-foreground">How to run Ollama on your machine:</p>
+              <ol className="text-xs text-muted-foreground space-y-2 list-none">
+                <li className="flex gap-2">
+                  <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">1</span>
+                  <span>Install Ollama from <span className="font-mono text-foreground">ollama.com</span> (Mac, Windows, Linux)</span>
+                </li>
+                <li className="flex gap-2">
+                  <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">2</span>
+                  <span>Run in your terminal: <span className="font-mono bg-muted px-1 py-0.5 rounded text-foreground">ollama serve</span></span>
+                </li>
+                <li className="flex gap-2">
+                  <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">3</span>
+                  <span>Pull a model: <span className="font-mono bg-muted px-1 py-0.5 rounded text-foreground">ollama pull llama3.2</span></span>
+                </li>
+                <li className="flex gap-2">
+                  <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">4</span>
+                  <span>Set the Ollama URL above to your machine's IP (e.g. <span className="font-mono bg-muted px-1 py-0.5 rounded text-foreground">http://192.168.1.x:11434</span>)</span>
+                </li>
+              </ol>
+              <p className="text-xs text-muted-foreground pt-1 border-t border-border">
+                Once connected, models you've pulled will appear below and become available to all users of your app — no API key needed, runs 100% on your own hardware.
+              </p>
+            </div>
+
+            {/* Installed models */}
             {ollamaModels && ollamaModels.length > 0 && (
-              <div className="mb-4 p-4 bg-muted/40 rounded-xl border border-border">
-                <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">Installed Models</p>
-                <div className="space-y-2">
+              <div className="mb-4 p-4 bg-green-50 dark:bg-green-900/20 rounded-xl border border-green-200 dark:border-green-800">
+                <p className="text-xs font-medium text-green-700 dark:text-green-300 mb-2 flex items-center gap-1">
+                  <Check className="h-3 w-3" /> Ollama connected — installed models
+                </p>
+                <div className="space-y-1.5">
                   {ollamaModels.map((m) => (
                     <div key={m.name} className="flex items-center justify-between text-sm" data-testid={`model-installed-${m.name}`}>
-                      <span className="font-mono text-foreground">{m.name}</span>
+                      <span className="font-mono text-foreground text-xs">{m.name}</span>
                       <span className="text-muted-foreground text-xs">{m.size}</span>
                     </div>
                   ))}
@@ -310,7 +339,8 @@ export default function SettingsPage() {
               </div>
             )}
 
-            <p className="text-xs text-muted-foreground mb-3">Pull a model to install it on your server. All users of your app will then be able to use it.</p>
+            {/* Pull from UI (only works when Ollama is connected) */}
+            <p className="text-xs text-muted-foreground mb-3">Or trigger a pull remotely once Ollama is connected:</p>
             <div className="grid gap-2">
               {POPULAR_OLLAMA_MODELS.map((m) => {
                 const isInstalled = ollamaModels?.some((om) => om.name.startsWith(m.name.split(":")[0]));

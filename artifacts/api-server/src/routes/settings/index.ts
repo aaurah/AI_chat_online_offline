@@ -48,16 +48,21 @@ router.get("/ollama/models", async (_req, res) => {
     const models = await listOllamaModels();
     res.json(models);
   } catch {
-    res.json([]);
+    res.json([]); // Ollama not running — return empty list silently
   }
 });
 
 // POST /settings/ollama/pull
 router.post("/ollama/pull", async (req, res) => {
   const { name } = req.body as { name?: string };
-  if (!name) { res.status(400).json({ success: false, message: "name required" }); return; }
-  const result = await pullOllamaModel(name);
-  res.json(result);
+  if (!name) { res.json({ success: false, message: "Model name required" }); return; }
+  try {
+    const result = await pullOllamaModel(name);
+    res.json(result);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.json({ success: false, message: `Ollama not reachable: ${msg}. Make sure Ollama is running and the URL is correct in settings.` });
+  }
 });
 
 export default router;
