@@ -73,38 +73,22 @@ router.delete("/local/models/:name", (req, res) => {
   res.json(result);
 });
 
-// POST /settings/local/models/download — SSE stream of progress
-router.post("/local/models/download", async (req, res) => {
+// POST /settings/local/models/download — fire and forget, returns immediately
+router.post("/local/models/download", (req, res) => {
   const { modelUrl } = req.body as { modelUrl?: string };
   if (!modelUrl) { res.status(400).json({ error: "modelUrl required" }); return; }
 
-  res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache");
-  res.setHeader("Connection", "keep-alive");
-
-  const send = (data: object) => res.write(`data: ${JSON.stringify(data)}\n\n`);
-
-  send({ type: "start", modelUrl });
-
-  // Run download in background and stream progress
   const key = modelUrl;
-  downloadStatus.set(key, { progress: 0, total: 0, done: false });
 
-  const interval = setInterval(() => {
-    const status = downloadStatus.get(key);
-    if (!status) return;
-    const pct = status.total > 0 ? Math.round((status.progress / status.total) * 100) : 0;
-    send({ type: "progress", progress: pct, downloaded: status.progress, total: status.total });
-    if (status.done) {
-      clearInterval(interval);
-      if (status.error) {
-        send({ type: "error", message: status.error });
-      } else {
-        send({ type: "done" });
-      }
-      res.end();
-    }
-  }, 500);
+  // If already running, just return current status
+  const existing = downloadStatus.get(key);
+  if (existing && !existing.done) {
+    res.json({ started: true, already: true });
+    return;
+  }
+
+  // Reset status and kick off background download immediately
+  downloadStatus.set(key, { progress: 0, total: 0, done: false });
 
   downloadLocalModel(modelUrl).then((result) => {
     downloadStatus.set(key, {
@@ -118,7 +102,20 @@ router.post("/local/models/download", async (req, res) => {
     downloadStatus.set(key, { progress: 0, total: 0, done: true, error: msg });
   });
 
-  req.on("close", () => clearInterval(interval));
+  // Respond immediately — frontend polls /download-status
+  res.json({ started: true });
+});
+
+// GET /settings/local/models/download-status — poll for progress
+router.get("/local/models/download-status", (_req, res) => {
+  const result: Record<string, { progress: number; total: number; done: boolean; pct: number; error?: string }> = {};
+  for (const [key, val] of downloadStatus.entries()) {
+    result[key] = {
+      ...val,
+      pct: val.total > 0 ? Math.round((val.progress / val.total) * 100) : (val.done ? 100 : 0),
+    };
+  }
+  res.json(result);
 });
 
 export default router;

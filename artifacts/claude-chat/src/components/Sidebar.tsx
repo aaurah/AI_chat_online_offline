@@ -2,12 +2,12 @@ import { Link, useLocation } from "wouter";
 import { formatDistanceToNow } from "date-fns";
 import { Plus, MessageSquare, Trash2, X, BarChart2, Settings } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { 
-  useListConversations, 
-  useDeleteConversation, 
+import {
+  useListConversations,
+  useDeleteConversation,
   useGetConversationStats,
   getListConversationsQueryKey,
-  getGetConversationStatsQueryKey
+  getGetConversationStatsQueryKey,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,50 +21,70 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { useTheme, type Theme } from "@/components/ThemeProvider";
 
-export function Sidebar({ currentId, onCloseMobile }: { currentId?: number, onCloseMobile: () => void }) {
+const THEMES: { id: Theme; label: string; title: string; bg: string; ring: string }[] = [
+  {
+    id: "light",
+    label: "Li",
+    title: "Light",
+    bg: "bg-amber-50 border border-amber-200",
+    ring: "ring-amber-400",
+  },
+  {
+    id: "dark-blue",
+    label: "Bl",
+    title: "Dark Blue",
+    bg: "bg-[#111827] border border-[#1f2d45]",
+    ring: "ring-blue-500",
+  },
+  {
+    id: "amoled",
+    label: "AM",
+    title: "AMOLED Black",
+    bg: "bg-black border border-[#1a1a1a]",
+    ring: "ring-neutral-400",
+  },
+];
+
+export function Sidebar({ currentId, onCloseMobile }: { currentId?: number; onCloseMobile: () => void }) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  
+  const { theme, setTheme } = useTheme();
+
   const { data: conversations, isLoading } = useListConversations();
   const { data: stats } = useGetConversationStats();
-  
+
   const deleteMutation = useDeleteConversation({
     mutation: {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getListConversationsQueryKey() });
         queryClient.invalidateQueries({ queryKey: getGetConversationStatsQueryKey() });
-        if (currentId) {
-          setLocation("/");
-        }
-      }
-    }
+        if (currentId) setLocation("/");
+      },
+    },
   });
-
-  const handleDelete = (id: number, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    deleteMutation.mutate({ id });
-  };
 
   return (
     <>
       {/* Header */}
       <div className="p-4 shrink-0 flex items-center justify-between">
         <h1 className="font-serif text-xl font-bold tracking-tight text-sidebar-primary">Claude</h1>
-        <Button variant="ghost" size="icon" className="md:hidden text-sidebar-foreground hover:bg-sidebar-accent" onClick={onCloseMobile}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="md:hidden text-sidebar-foreground hover:bg-sidebar-accent"
+          onClick={onCloseMobile}
+        >
           <X className="h-5 w-5" />
         </Button>
       </div>
 
-      {/* New Chat Button */}
+      {/* New Chat */}
       <div className="px-4 pb-4 shrink-0">
-        <Button 
+        <Button
           className="w-full bg-sidebar-primary hover:bg-sidebar-primary/90 text-sidebar-primary-foreground justify-start rounded-full shadow-sm font-medium"
-          onClick={() => {
-            setLocation("/");
-            onCloseMobile();
-          }}
+          onClick={() => { setLocation("/"); onCloseMobile(); }}
         >
           <Plus className="mr-2 h-4 w-4" />
           New chat
@@ -74,18 +94,18 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number, onCl
       {/* Conversation List */}
       <div className="flex-1 overflow-y-auto px-2 space-y-1">
         {isLoading ? (
-          <div className="p-4 text-sm text-sidebar-muted-foreground animate-pulse">Loading...</div>
+          <div className="p-4 text-sm text-sidebar-foreground/50 animate-pulse">Loading…</div>
         ) : conversations?.length === 0 ? (
           <div className="p-4 text-sm text-sidebar-foreground/50 text-center">No conversations yet.</div>
         ) : (
           conversations?.map((conv) => (
             <Link key={conv.id} href={`/c/${conv.id}`}>
-              <div 
+              <div
                 className={`
                   group flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer
                   transition-colors text-sm
-                  ${currentId === conv.id 
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" 
+                  ${currentId === conv.id
+                    ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
                     : "text-sidebar-foreground hover:bg-sidebar-accent/50"}
                 `}
               >
@@ -98,15 +118,11 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number, onCl
                     </div>
                   </div>
                 </div>
-                
+
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <button 
-                      className={`
-                        p-1.5 rounded-md hover:bg-sidebar-border text-sidebar-foreground/50 hover:text-destructive
-                        opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100
-                        shrink-0
-                      `}
+                    <button
+                      className="p-1.5 rounded-md hover:bg-sidebar-border text-sidebar-foreground/50 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100 shrink-0"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -116,14 +132,13 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number, onCl
                     <AlertDialogHeader>
                       <AlertDialogTitle>Delete conversation?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        This action cannot be undone. This will permanently delete the conversation
-                        and all its messages.
+                        This action cannot be undone. This will permanently delete this conversation and all its messages.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction 
-                        onClick={(e) => handleDelete(conv.id, e)}
+                      <AlertDialogAction
+                        onClick={(e) => { e.preventDefault(); deleteMutation.mutate({ id: conv.id }); }}
                         className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                       >
                         Delete
@@ -157,6 +172,26 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number, onCl
             </div>
           </>
         )}
+
+        {/* Theme switcher */}
+        <div className="flex items-center justify-between pt-1">
+          <span className="text-[10px] uppercase tracking-widest text-sidebar-foreground/40 font-medium">Theme</span>
+          <div className="flex items-center gap-1.5">
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                title={t.title}
+                onClick={() => setTheme(t.id)}
+                className={`
+                  w-5 h-5 rounded-full transition-all
+                  ${t.bg}
+                  ${theme === t.id ? `ring-2 ring-offset-1 ring-offset-sidebar ${t.ring} scale-110` : "opacity-60 hover:opacity-100"}
+                `}
+              />
+            ))}
+          </div>
+        </div>
+
         <Link href="/settings">
           <button
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground transition-colors"

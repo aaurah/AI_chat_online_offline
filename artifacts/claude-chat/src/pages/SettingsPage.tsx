@@ -104,7 +104,7 @@ export default function SettingsPage() {
   const [pullingModel, setPullingModel] = useState<string | null>(null);
   const [downloads, setDownloads] = useState<Record<string, DownloadState>>({});
 
-  const eventSourceRefs = useRef<Record<string, EventSource>>({});
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     if (settings) {
@@ -113,6 +113,46 @@ export default function SettingsPage() {
       setOllamaUrl(settings.ollamaUrl ?? "http://localhost:11434");
     }
   }, [settings]);
+
+  // Poll download status while any download is active
+  useEffect(() => {
+    const hasActive = Object.values(downloads).some((d) => !d.done);
+    if (!hasActive) {
+      if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+      return;
+    }
+    if (pollRef.current) return;
+    pollRef.current = setInterval(async () => {
+      try {
+        const res = await fetch("/api/settings/local/models/download-status");
+        const data = await res.json() as Record<string, { pct: number; done: boolean; error?: string }>;
+        setDownloads((prev) => {
+          const next = { ...prev };
+          for (const [key, val] of Object.entries(data)) {
+            if (!next[key]) continue;
+            const wasRunning = !next[key].done;
+            next[key] = { progress: val.pct, done: val.done, error: val.error };
+            // Trigger side effects only on transition to done
+            if (wasRunning && val.done) {
+              if (!val.error) {
+                setTimeout(() => {
+                  refetchLocalModels();
+                  queryClient.invalidateQueries({ queryKey: getListLocalModelsQueryKey() });
+                  toast({ title: "✅ Model ready!", description: "Download complete. Select it above and chat." });
+                }, 0);
+              } else {
+                setTimeout(() => {
+                  toast({ title: "Download failed", description: val.error, variant: "destructive" });
+                }, 0);
+              }
+            }
+          }
+          return next;
+        });
+      } catch { /* ignore */ }
+    }, 2000);
+    return () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; } };
+  }, [downloads, refetchLocalModels, queryClient, toast]);
 
   const handleSave = async () => {
     await updateSettings.mutateAsync({
@@ -143,60 +183,25 @@ export default function SettingsPage() {
     }
   };
 
-  const handleDownloadLocal = (modelUrl: string) => {
+  const handleDownloadLocal = async (modelUrl: string) => {
     if (downloads[modelUrl] && !downloads[modelUrl].done) return;
 
+    // Mark as started — polling effect will take over
     setDownloads((d) => ({ ...d, [modelUrl]: { progress: 0, done: false } }));
 
-    const es = new EventSource(`/api/settings/local/models/download`, { withCredentials: false });
-
-    // POST via fetch, use SSE-like polling approach
-    es.close();
-
-    // Use fetch + SSE manually
-    const controller = new AbortController();
-    eventSourceRefs.current[modelUrl] = { close: () => controller.abort() } as unknown as EventSource;
-
-    fetch("/api/settings/local/models/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ modelUrl }),
-      signal: controller.signal,
-    }).then(async (res) => {
-      if (!res.body) throw new Error("No response body");
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split("\n");
-        buf = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("data:")) continue;
-          try {
-            const event = JSON.parse(line.slice(5).trim()) as { type: string; progress?: number; message?: string };
-            if (event.type === "progress") {
-              setDownloads((d) => ({ ...d, [modelUrl]: { progress: event.progress ?? 0, done: false } }));
-            } else if (event.type === "done") {
-              setDownloads((d) => ({ ...d, [modelUrl]: { progress: 100, done: true } }));
-              refetchLocalModels();
-              queryClient.invalidateQueries({ queryKey: getListLocalModelsQueryKey() });
-              toast({ title: "Model downloaded!", description: "Ready to use — select Local AI and chat." });
-            } else if (event.type === "error") {
-              setDownloads((d) => ({ ...d, [modelUrl]: { progress: 0, done: true, error: event.message } }));
-              toast({ title: "Download failed", description: event.message, variant: "destructive" });
-            }
-          } catch { /* skip malformed */ }
-        }
-      }
-    }).catch((err: unknown) => {
-      if ((err as Error).name === "AbortError") return;
+    try {
+      const res = await fetch("/api/settings/local/models/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modelUrl }),
+      });
+      if (!res.ok) throw new Error(`Server error: ${res.status}`);
+      // Download is running in background — poll effect will update progress
+    } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setDownloads((d) => ({ ...d, [modelUrl]: { progress: 0, done: true, error: msg } }));
-    });
+      toast({ title: "Failed to start download", description: msg, variant: "destructive" });
+    }
   };
 
   const handleDeleteLocal = async (name: string) => {

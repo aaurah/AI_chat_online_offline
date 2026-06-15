@@ -75,7 +75,7 @@ export async function streamLocalResponse(
   const context = await model.createContext({ contextSize: 2048 });
   const session = new LlamaChatSession({
     contextSequence: context.getSequence(),
-    systemPrompt: "You are a helpful, harmless, and honest AI assistant.",
+    systemPrompt: "You are a helpful, knowledgeable, and friendly AI assistant. You give clear, accurate, and well-structured responses. Use markdown formatting when it helps — such as bullet points, numbered lists, bold text, and code blocks with syntax highlighting. Be concise but thorough.",
   });
 
   let full = "";
