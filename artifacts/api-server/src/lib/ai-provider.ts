@@ -3,8 +3,9 @@ import OpenAI from "openai";
 import { db } from "@workspace/db";
 import { settingsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import { streamLocalResponse, listLocalModels } from "./local-llm.js";
 
-export type Provider = "anthropic" | "openai" | "ollama";
+export type Provider = "anthropic" | "openai" | "ollama" | "local";
 
 export interface ProviderConfig {
   provider: Provider;
@@ -23,6 +24,7 @@ const DEFAULT_MODELS: Record<Provider, string> = {
   anthropic: "claude-sonnet-4-6",
   openai: "gpt-4o-mini",
   ollama: "llama3.2",
+  local: "",
 };
 
 export async function getProviderConfig(): Promise<ProviderConfig> {
@@ -30,7 +32,7 @@ export async function getProviderConfig(): Promise<ProviderConfig> {
   const map: Record<string, string> = {};
   for (const row of rows) map[row.key] = row.value;
 
-  const provider = (map["provider"] as Provider) ?? "ollama";
+  const provider = (map["provider"] as Provider) ?? "local";
   const model = map["model"] ?? DEFAULT_MODELS[provider];
   const apiKey = map["api_key"] ?? undefined;
   const ollamaUrl = map["ollama_url"] ?? "http://localhost:11434";
@@ -47,7 +49,7 @@ async function upsertSetting(key: string, value: string) {
 
 export async function saveProviderConfig(input: Partial<ProviderConfig> & { apiKey?: string }) {
   if (input.provider) await upsertSetting("provider", input.provider);
-  if (input.model) await upsertSetting("model", input.model);
+  if (input.model !== undefined) await upsertSetting("model", input.model);
   if (input.apiKey !== undefined) await upsertSetting("api_key", input.apiKey);
   if (input.ollamaUrl) await upsertSetting("ollama_url", input.ollamaUrl);
 }
@@ -59,7 +61,10 @@ export async function streamAIResponse(
   const config = await getProviderConfig();
   let full = "";
 
-  if (config.provider === "anthropic") {
+  if (config.provider === "local") {
+    return streamLocalResponse(messages, config.model, onChunk);
+
+  } else if (config.provider === "anthropic") {
     if (!config.apiKey) throw new Error("No Anthropic API key configured");
     const client = new Anthropic({ apiKey: config.apiKey });
     const stream = client.messages.stream({
@@ -88,7 +93,6 @@ export async function streamAIResponse(
     }
 
   } else if (config.provider === "ollama") {
-    // Ollama supports OpenAI-compatible API
     const client = new OpenAI({ baseURL: `${config.ollamaUrl}/v1`, apiKey: "ollama" });
     const stream = await client.chat.completions.create({
       model: config.model,
@@ -108,7 +112,15 @@ export async function testProviderConnection(): Promise<{ success: boolean; mess
   try {
     const config = await getProviderConfig();
 
-    if (config.provider === "anthropic") {
+    if (config.provider === "local") {
+      const models = listLocalModels();
+      if (models.length === 0) {
+        return { success: false, message: "No local models installed yet. Download one below." };
+      }
+      const active = config.model ? models.find((m) => m.name === config.model) : models[0];
+      return { success: true, message: `Local AI ready — using ${active?.name ?? models[0].name}` };
+
+    } else if (config.provider === "anthropic") {
       if (!config.apiKey) return { success: false, message: "No Anthropic API key set" };
       const client = new Anthropic({ apiKey: config.apiKey });
       await client.messages.create({

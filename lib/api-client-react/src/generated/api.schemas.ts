@@ -77,6 +77,12 @@ export interface OllamaModelInput {
   name: string;
 }
 
+export interface LocalModel {
+  name: string;
+  size: string;
+  path: string;
+}
+
 export interface ApiError {
   error: string;
 }

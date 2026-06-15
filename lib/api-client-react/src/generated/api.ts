@@ -26,6 +26,7 @@ import type {
   ConversationStats,
   ConversationWithMessages,
   HealthStatus,
+  LocalModel,
   Message,
   MessageInput,
   OllamaModel,
@@ -1009,5 +1010,152 @@ export const usePullOllamaModel = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getPullOllamaModelMutationOptions(options));
+    }
+
+export const getListLocalModelsUrl = () => {
+
+
+
+
+  return `/api/settings/local/models`
+}
+
+/**
+ * @summary List locally installed AI models
+ */
+export const listLocalModels = async ( options?: RequestInit): Promise<LocalModel[]> => {
+
+  return customFetch<LocalModel[]>(getListLocalModelsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListLocalModelsQueryKey = () => {
+    return [
+    `/api/settings/local/models`
+    ] as const;
+    }
+
+
+export const getListLocalModelsQueryOptions = <TData = Awaited<ReturnType<typeof listLocalModels>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listLocalModels>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListLocalModelsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listLocalModels>>> = ({ signal }) => listLocalModels({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listLocalModels>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListLocalModelsQueryResult = NonNullable<Awaited<ReturnType<typeof listLocalModels>>>
+export type ListLocalModelsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List locally installed AI models
+ */
+
+export function useListLocalModels<TData = Awaited<ReturnType<typeof listLocalModels>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listLocalModels>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListLocalModelsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getDeleteLocalModelUrl = (name: string,) => {
+
+
+
+
+  return `/api/settings/local/models/${name}`
+}
+
+/**
+ * @summary Delete a local model
+ */
+export const deleteLocalModel = async (name: string, options?: RequestInit): Promise<ProviderTestResult> => {
+
+  return customFetch<ProviderTestResult>(getDeleteLocalModelUrl(name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeleteLocalModelMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteLocalModel>>, TError,{name: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteLocalModel>>, TError,{name: string}, TContext> => {
+
+const mutationKey = ['deleteLocalModel'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteLocalModel>>, {name: string}> = (props) => {
+          const {name} = props ?? {};
+
+          return  deleteLocalModel(name,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteLocalModelMutationResult = NonNullable<Awaited<ReturnType<typeof deleteLocalModel>>>
+
+    export type DeleteLocalModelMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Delete a local model
+ */
+export const useDeleteLocalModel = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteLocalModel>>, TError,{name: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteLocalModel>>,
+        TError,
+        {name: string},
+        TContext
+      > => {
+      return useMutation(getDeleteLocalModelMutationOptions(options));
     }
 

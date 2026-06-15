@@ -168,3 +168,27 @@ export const PullOllamaModelResponse = zod.object({
 })
 
 
+/**
+ * @summary List locally installed AI models
+ */
+export const ListLocalModelsResponseItem = zod.object({
+  "name": zod.string(),
+  "size": zod.string(),
+  "path": zod.string()
+})
+export const ListLocalModelsResponse = zod.array(ListLocalModelsResponseItem)
+
+
+/**
+ * @summary Delete a local model
+ */
+export const DeleteLocalModelParams = zod.object({
+  "name": zod.coerce.string()
+})
+
+export const DeleteLocalModelResponse = zod.object({
+  "success": zod.boolean(),
+  "message": zod.string()
+})
+
+

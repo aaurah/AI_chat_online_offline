@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
-import { ArrowLeft, Check, X, RefreshCw, Download, Cpu, Key, Globe, Zap } from "lucide-react";
+import { ArrowLeft, Check, X, RefreshCw, Download, Cpu, Key, Globe, Zap, Trash2, Server } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,23 +11,66 @@ import {
   useTestProviderConnection,
   useListOllamaModels,
   usePullOllamaModel,
+  useListLocalModels,
+  useDeleteLocalModel,
   getGetProviderSettingsQueryKey,
+  getListLocalModelsQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 
-type Provider = "anthropic" | "openai" | "ollama";
+type Provider = "local" | "anthropic" | "openai" | "ollama";
 
 const PROVIDER_MODELS: Record<Provider, string[]> = {
+  local: [],
   anthropic: ["claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5"],
   openai: ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"],
   ollama: ["llama3.2", "llama3.1", "mistral", "gemma2", "phi3", "codellama", "deepseek-r1"],
 };
 
-const PROVIDER_LABELS: Record<Provider, { name: string; desc: string; icon: string }> = {
+const PROVIDER_LABELS: Record<Provider, { name: string; desc: string; icon: string; badge?: string }> = {
+  local: { name: "Local AI (Built-in)", desc: "Runs Llama, Gemma, Qwen on this server — no API key, fully offline", icon: "🖥", badge: "FREE" },
   anthropic: { name: "Anthropic Claude", desc: "Claude Sonnet, Opus, Haiku — online", icon: "A" },
   openai: { name: "OpenAI", desc: "GPT-4o, GPT-4 Turbo — online", icon: "O" },
-  ollama: { name: "Ollama (Local)", desc: "Llama, Mistral, Gemma — runs offline on your server", icon: "L" },
+  ollama: { name: "Ollama (External)", desc: "Connect to your own Ollama server", icon: "L" },
 };
+
+const LOCAL_MODELS = [
+  {
+    label: "Qwen 2.5 — 0.5B (tiny, fast)",
+    modelUrl: "hf:Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    fileName: "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    size: "~350 MB",
+    badge: "Recommended",
+  },
+  {
+    label: "Qwen 2.5 — 1.5B (balanced)",
+    modelUrl: "hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    fileName: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    size: "~900 MB",
+    badge: "",
+  },
+  {
+    label: "Gemma 2 — 2B (Google)",
+    modelUrl: "hf:bartowski/gemma-2-2b-it-GGUF/gemma-2-2b-it-Q4_K_M.gguf",
+    fileName: "gemma-2-2b-it-Q4_K_M.gguf",
+    size: "~1.5 GB",
+    badge: "",
+  },
+  {
+    label: "Phi-3.5 Mini (Microsoft)",
+    modelUrl: "hf:bartowski/Phi-3.5-mini-instruct-GGUF/Phi-3.5-mini-instruct-Q4_K_M.gguf",
+    fileName: "Phi-3.5-mini-instruct-Q4_K_M.gguf",
+    size: "~2.2 GB",
+    badge: "",
+  },
+  {
+    label: "Llama 3.2 — 3B (Meta)",
+    modelUrl: "hf:bartowski/Llama-3.2-3B-Instruct-GGUF/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+    fileName: "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+    size: "~2.0 GB",
+    badge: "",
+  },
+];
 
 const POPULAR_OLLAMA_MODELS = [
   { name: "llama3.2", size: "2.0 GB", desc: "Meta Llama 3.2 — fast & capable" },
@@ -37,6 +80,8 @@ const POPULAR_OLLAMA_MODELS = [
   { name: "deepseek-r1", size: "4.7 GB", desc: "DeepSeek R1 — strong coder" },
   { name: "codellama", size: "3.8 GB", desc: "Meta Code Llama — coding focus" },
 ];
+
+type DownloadState = { progress: number; done: boolean; error?: string };
 
 export default function SettingsPage() {
   const [, setLocation] = useLocation();
@@ -48,17 +93,22 @@ export default function SettingsPage() {
   const testConnection = useTestProviderConnection();
   const { data: ollamaModels } = useListOllamaModels();
   const pullModel = usePullOllamaModel();
+  const { data: localModels, refetch: refetchLocalModels } = useListLocalModels();
+  const deleteLocalModel = useDeleteLocalModel();
 
-  const [provider, setProvider] = useState<Provider>("ollama");
+  const [provider, setProvider] = useState<Provider>("local");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [ollamaUrl, setOllamaUrl] = useState("http://localhost:11434");
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [pullingModel, setPullingModel] = useState<string | null>(null);
+  const [downloads, setDownloads] = useState<Record<string, DownloadState>>({});
+
+  const eventSourceRefs = useRef<Record<string, EventSource>>({});
 
   useEffect(() => {
     if (settings) {
-      setProvider((settings.provider as Provider) ?? "ollama");
+      setProvider((settings.provider as Provider) ?? "local");
       setModel(settings.model ?? "");
       setOllamaUrl(settings.ollamaUrl ?? "http://localhost:11434");
     }
@@ -93,6 +143,69 @@ export default function SettingsPage() {
     }
   };
 
+  const handleDownloadLocal = (modelUrl: string) => {
+    if (downloads[modelUrl] && !downloads[modelUrl].done) return;
+
+    setDownloads((d) => ({ ...d, [modelUrl]: { progress: 0, done: false } }));
+
+    const es = new EventSource(`/api/settings/local/models/download`, { withCredentials: false });
+
+    // POST via fetch, use SSE-like polling approach
+    es.close();
+
+    // Use fetch + SSE manually
+    const controller = new AbortController();
+    eventSourceRefs.current[modelUrl] = { close: () => controller.abort() } as unknown as EventSource;
+
+    fetch("/api/settings/local/models/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelUrl }),
+      signal: controller.signal,
+    }).then(async (res) => {
+      if (!res.body) throw new Error("No response body");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          try {
+            const event = JSON.parse(line.slice(5).trim()) as { type: string; progress?: number; message?: string };
+            if (event.type === "progress") {
+              setDownloads((d) => ({ ...d, [modelUrl]: { progress: event.progress ?? 0, done: false } }));
+            } else if (event.type === "done") {
+              setDownloads((d) => ({ ...d, [modelUrl]: { progress: 100, done: true } }));
+              refetchLocalModels();
+              queryClient.invalidateQueries({ queryKey: getListLocalModelsQueryKey() });
+              toast({ title: "Model downloaded!", description: "Ready to use — select Local AI and chat." });
+            } else if (event.type === "error") {
+              setDownloads((d) => ({ ...d, [modelUrl]: { progress: 0, done: true, error: event.message } }));
+              toast({ title: "Download failed", description: event.message, variant: "destructive" });
+            }
+          } catch { /* skip malformed */ }
+        }
+      }
+    }).catch((err: unknown) => {
+      if ((err as Error).name === "AbortError") return;
+      const msg = err instanceof Error ? err.message : String(err);
+      setDownloads((d) => ({ ...d, [modelUrl]: { progress: 0, done: true, error: msg } }));
+    });
+  };
+
+  const handleDeleteLocal = async (name: string) => {
+    await deleteLocalModel.mutateAsync({ name });
+    refetchLocalModels();
+    queryClient.invalidateQueries({ queryKey: getListLocalModelsQueryKey() });
+    toast({ title: "Model deleted", description: name });
+  };
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-screen bg-background">
@@ -103,16 +216,9 @@ export default function SettingsPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      {/* Header */}
       <div className="border-b border-border sticky top-0 bg-background/95 backdrop-blur z-10">
         <div className="max-w-2xl mx-auto px-6 py-4 flex items-center gap-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setLocation("/")}
-            className="text-muted-foreground hover:text-foreground"
-            data-testid="button-back"
-          >
+          <Button variant="ghost" size="icon" onClick={() => setLocation("/")} className="text-muted-foreground hover:text-foreground">
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
@@ -130,20 +236,13 @@ export default function SettingsPage() {
             <Cpu className="h-4 w-4 text-primary" />
             <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Select Provider</h2>
           </div>
-          <div className="grid gap-3" data-testid="provider-selector">
+          <div className="grid gap-3">
             {(Object.keys(PROVIDER_LABELS) as Provider[]).map((p) => (
               <button
                 key={p}
-                onClick={() => {
-                  setProvider(p);
-                  setModel(PROVIDER_MODELS[p][0]);
-                  setTestResult(null);
-                }}
-                data-testid={`button-provider-${p}`}
+                onClick={() => { setProvider(p); setModel(PROVIDER_MODELS[p][0] ?? ""); setTestResult(null); }}
                 className={`w-full text-left px-4 py-3.5 rounded-xl border transition-all ${
-                  provider === p
-                    ? "border-primary bg-primary/5 ring-1 ring-primary/20"
-                    : "border-border hover:border-primary/40 hover:bg-muted/40"
+                  provider === p ? "border-primary bg-primary/5 ring-1 ring-primary/20" : "border-border hover:border-primary/40 hover:bg-muted/40"
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -152,78 +251,73 @@ export default function SettingsPage() {
                   }`}>
                     {PROVIDER_LABELS[p].icon}
                   </div>
-                  <div>
-                    <div className="font-medium text-sm">{PROVIDER_LABELS[p].name}</div>
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-sm">{PROVIDER_LABELS[p].name}</span>
+                      {PROVIDER_LABELS[p].badge && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400">
+                          {PROVIDER_LABELS[p].badge}
+                        </span>
+                      )}
+                    </div>
                     <div className="text-xs text-muted-foreground mt-0.5">{PROVIDER_LABELS[p].desc}</div>
                   </div>
-                  {provider === p && <Check className="h-4 w-4 text-primary ml-auto" />}
+                  {provider === p && <Check className="h-4 w-4 text-primary shrink-0" />}
                 </div>
               </button>
             ))}
           </div>
         </section>
 
-        {/* Model Selection */}
-        <section>
-          <div className="flex items-center gap-2 mb-4">
-            <Zap className="h-4 w-4 text-primary" />
-            <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Model</h2>
-          </div>
-          <div className="grid grid-cols-2 gap-2" data-testid="model-selector">
-            {PROVIDER_MODELS[provider].map((m) => (
-              <button
-                key={m}
-                onClick={() => setModel(m)}
-                data-testid={`button-model-${m}`}
-                className={`px-3 py-2.5 rounded-lg border text-sm text-left transition-all ${
-                  model === m
-                    ? "border-primary bg-primary/5 text-foreground font-medium"
-                    : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                }`}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-          <div className="mt-3">
-            <Label className="text-xs text-muted-foreground mb-1 block">Or enter a custom model name</Label>
-            <Input
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="e.g. llama3.2:latest"
-              className="h-9 text-sm"
-              data-testid="input-model-custom"
-            />
-          </div>
-        </section>
+        {/* Model Selection (not for local — models auto-detected) */}
+        {provider !== "local" && (
+          <section>
+            <div className="flex items-center gap-2 mb-4">
+              <Zap className="h-4 w-4 text-primary" />
+              <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Model</h2>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {PROVIDER_MODELS[provider].map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setModel(m)}
+                  className={`px-3 py-2.5 rounded-lg border text-sm text-left transition-all ${
+                    model === m ? "border-primary bg-primary/5 text-foreground font-medium" : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3">
+              <Label className="text-xs text-muted-foreground mb-1 block">Or enter a custom model name</Label>
+              <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder="e.g. llama3.2:latest" className="h-9 text-sm" />
+            </div>
+          </section>
+        )}
 
-        {/* API Key (Anthropic / OpenAI) */}
+        {/* API Key */}
         {(provider === "anthropic" || provider === "openai") && (
           <section>
             <div className="flex items-center gap-2 mb-4">
               <Key className="h-4 w-4 text-primary" />
               <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">API Key</h2>
             </div>
-            <div className="space-y-2">
-              <Input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={settings?.hasApiKey ? "Key saved — enter new key to replace" : `Enter your ${provider === "anthropic" ? "Anthropic" : "OpenAI"} API key`}
-                className="h-9 text-sm font-mono"
-                data-testid="input-api-key"
-              />
-              {settings?.hasApiKey && (
-                <p className="text-xs text-green-600 flex items-center gap-1">
-                  <Check className="h-3 w-3" /> API key is saved. Leave blank to keep existing key.
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground">
-                {provider === "anthropic"
-                  ? "Get your key at console.anthropic.com → Settings → API Keys"
-                  : "Get your key at platform.openai.com → API keys"}
+            <Input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={settings?.hasApiKey ? "Key saved — enter new key to replace" : `Enter your ${provider === "anthropic" ? "Anthropic" : "OpenAI"} API key`}
+              className="h-9 text-sm font-mono"
+            />
+            {settings?.hasApiKey && (
+              <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
+                <Check className="h-3 w-3" /> API key is saved.
               </p>
-            </div>
+            )}
+            <p className="text-xs text-muted-foreground mt-1">
+              {provider === "anthropic" ? "Get key at console.anthropic.com → API Keys" : "Get key at platform.openai.com → API keys"}
+            </p>
           </section>
         )}
 
@@ -234,58 +328,137 @@ export default function SettingsPage() {
               <Globe className="h-4 w-4 text-primary" />
               <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Ollama Server URL</h2>
             </div>
-            <Input
-              value={ollamaUrl}
-              onChange={(e) => setOllamaUrl(e.target.value)}
-              placeholder="http://localhost:11434"
-              className="h-9 text-sm font-mono"
-              data-testid="input-ollama-url"
-            />
-            <p className="text-xs text-muted-foreground mt-2">
-              Default is localhost if Ollama runs on this server. Change this to point to a remote Ollama instance.
-            </p>
+            <Input value={ollamaUrl} onChange={(e) => setOllamaUrl(e.target.value)} placeholder="http://localhost:11434" className="h-9 text-sm font-mono" />
+            <p className="text-xs text-muted-foreground mt-2">Point to a machine running <code>ollama serve</code>.</p>
           </section>
         )}
 
-        {/* Test & Save */}
+        {/* Save & Test */}
         <section className="flex items-center gap-3 pt-2">
-          <Button
-            onClick={handleSave}
-            disabled={updateSettings.isPending}
-            className="flex-1"
-            data-testid="button-save-settings"
-          >
-            {updateSettings.isPending ? (
-              <RefreshCw className="h-4 w-4 animate-spin mr-2" />
-            ) : (
-              <Check className="h-4 w-4 mr-2" />
-            )}
+          <Button onClick={handleSave} disabled={updateSettings.isPending} className="flex-1">
+            {updateSettings.isPending ? <RefreshCw className="h-4 w-4 animate-spin mr-2" /> : <Check className="h-4 w-4 mr-2" />}
             Save Settings
           </Button>
-          <Button
-            variant="outline"
-            onClick={handleTest}
-            disabled={testConnection.isPending}
-            data-testid="button-test-connection"
-          >
-            {testConnection.isPending ? (
-              <RefreshCw className="h-4 w-4 animate-spin mr-2" />
-            ) : null}
+          <Button variant="outline" onClick={handleTest} disabled={testConnection.isPending}>
+            {testConnection.isPending && <RefreshCw className="h-4 w-4 animate-spin mr-2" />}
             Test Connection
           </Button>
         </section>
 
         {testResult && (
           <div className={`flex items-start gap-3 p-4 rounded-xl border text-sm ${
-            testResult.success
-              ? "bg-green-50 border-green-200 text-green-800 dark:bg-green-900/20 dark:border-green-800 dark:text-green-300"
+            testResult.success ? "bg-green-50 border-green-200 text-green-800 dark:bg-green-900/20 dark:border-green-800 dark:text-green-300"
               : "bg-red-50 border-red-200 text-red-800 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300"
-          }`} data-testid="text-test-result">
-            {testResult.success
-              ? <Check className="h-4 w-4 mt-0.5 shrink-0" />
-              : <X className="h-4 w-4 mt-0.5 shrink-0" />}
+          }`}>
+            {testResult.success ? <Check className="h-4 w-4 mt-0.5 shrink-0" /> : <X className="h-4 w-4 mt-0.5 shrink-0" />}
             {testResult.message}
           </div>
+        )}
+
+        {/* ─── LOCAL AI SECTION ─── */}
+        {provider === "local" && (
+          <section>
+            <div className="flex items-center gap-2 mb-4">
+              <Server className="h-4 w-4 text-primary" />
+              <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Built-in AI Models</h2>
+            </div>
+
+            {/* Installed models */}
+            {localModels && localModels.length > 0 && (
+              <div className="mb-6 p-4 bg-green-50 dark:bg-green-900/20 rounded-xl border border-green-200 dark:border-green-800">
+                <p className="text-xs font-medium text-green-700 dark:text-green-400 mb-3 flex items-center gap-1">
+                  <Check className="h-3 w-3" /> Installed — ready to chat
+                </p>
+                <div className="space-y-2">
+                  {localModels.map((m) => (
+                    <div key={m.name} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          onClick={() => setModel(m.name)}
+                          className={`text-xs font-mono truncate px-2 py-1 rounded border transition-all ${
+                            model === m.name ? "border-primary bg-primary/5 text-primary font-semibold" : "border-transparent text-foreground hover:border-border"
+                          }`}
+                        >
+                          {m.name}
+                        </button>
+                        <span className="text-xs text-muted-foreground shrink-0">{m.size}</span>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleDeleteLocal(m.name)}
+                        className="text-muted-foreground hover:text-red-600 shrink-0 h-7 w-7 p-0"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+                {localModels.length > 0 && !model && (
+                  <p className="text-xs text-muted-foreground mt-2">Click a model name above to set it as active.</p>
+                )}
+              </div>
+            )}
+
+            {/* Download catalogue */}
+            <p className="text-xs text-muted-foreground mb-3">
+              Download a model once — it stays on the server permanently, no internet needed to chat.
+            </p>
+            <div className="grid gap-2">
+              {LOCAL_MODELS.map((m) => {
+                const isInstalled = localModels?.some((lm) => lm.name === m.fileName);
+                const dl = downloads[m.modelUrl];
+                const isDownloading = dl && !dl.done;
+
+                return (
+                  <div key={m.modelUrl} className="px-4 py-3 rounded-xl border border-border bg-muted/20">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium truncate">{m.label}</span>
+                          {m.badge && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary shrink-0">{m.badge}</span>
+                          )}
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-0.5">{m.size}</div>
+                      </div>
+
+                      {isInstalled ? (
+                        <span className="text-xs text-green-600 flex items-center gap-1 shrink-0">
+                          <Check className="h-3 w-3" /> Installed
+                        </span>
+                      ) : isDownloading ? (
+                        <span className="text-xs text-primary flex items-center gap-1 shrink-0">
+                          <RefreshCw className="h-3 w-3 animate-spin" /> {dl.progress}%
+                        </span>
+                      ) : dl?.error ? (
+                        <Button size="sm" variant="outline" onClick={() => handleDownloadLocal(m.modelUrl)} className="shrink-0 text-red-600">
+                          Retry
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="outline" onClick={() => handleDownloadLocal(m.modelUrl)} className="shrink-0">
+                          <Download className="h-3 w-3 mr-1" /> Download
+                        </Button>
+                      )}
+                    </div>
+
+                    {/* Progress bar */}
+                    {isDownloading && (
+                      <div className="mt-2 h-1.5 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className="h-full bg-primary rounded-full transition-all duration-500"
+                          style={{ width: `${dl.progress}%` }}
+                        />
+                      </div>
+                    )}
+                    {dl?.error && (
+                      <p className="text-xs text-red-500 mt-1 truncate">{dl.error}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {/* Ollama Model Manager */}
@@ -293,85 +466,52 @@ export default function SettingsPage() {
           <section>
             <div className="flex items-center gap-2 mb-4">
               <Download className="h-4 w-4 text-primary" />
-              <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Local Models</h2>
+              <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Ollama Models</h2>
             </div>
-
-            {/* Setup guide */}
             <div className="mb-5 p-4 rounded-xl border border-border bg-muted/30 space-y-3">
-              <p className="text-xs font-semibold text-foreground">How to run Ollama on your machine:</p>
+              <p className="text-xs font-semibold text-foreground">How to set up Ollama:</p>
               <ol className="text-xs text-muted-foreground space-y-2 list-none">
-                <li className="flex gap-2">
-                  <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">1</span>
-                  <span>Install Ollama from <span className="font-mono text-foreground">ollama.com</span> (Mac, Windows, Linux)</span>
-                </li>
-                <li className="flex gap-2">
-                  <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">2</span>
-                  <span>Run in your terminal: <span className="font-mono bg-muted px-1 py-0.5 rounded text-foreground">ollama serve</span></span>
-                </li>
-                <li className="flex gap-2">
-                  <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">3</span>
-                  <span>Pull a model: <span className="font-mono bg-muted px-1 py-0.5 rounded text-foreground">ollama pull llama3.2</span></span>
-                </li>
-                <li className="flex gap-2">
-                  <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">4</span>
-                  <span>Set the Ollama URL above to your machine's IP (e.g. <span className="font-mono bg-muted px-1 py-0.5 rounded text-foreground">http://192.168.1.x:11434</span>)</span>
-                </li>
+                {[
+                  ["1", <>Install from <span className="font-mono text-foreground">ollama.com</span></>],
+                  ["2", <><span className="font-mono bg-muted px-1 rounded text-foreground">ollama serve</span> in terminal</>],
+                  ["3", <>Pull a model: <span className="font-mono bg-muted px-1 rounded text-foreground">ollama pull llama3.2</span></>],
+                  ["4", <>Set the URL above to your machine's IP</>],
+                ].map(([n, text]) => (
+                  <li key={String(n)} className="flex gap-2">
+                    <span className="shrink-0 w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">{String(n)}</span>
+                    <span>{text as React.ReactNode}</span>
+                  </li>
+                ))}
               </ol>
-              <p className="text-xs text-muted-foreground pt-1 border-t border-border">
-                Once connected, models you've pulled will appear below and become available to all users of your app — no API key needed, runs 100% on your own hardware.
-              </p>
             </div>
-
-            {/* Installed models */}
             {ollamaModels && ollamaModels.length > 0 && (
               <div className="mb-4 p-4 bg-green-50 dark:bg-green-900/20 rounded-xl border border-green-200 dark:border-green-800">
                 <p className="text-xs font-medium text-green-700 dark:text-green-300 mb-2 flex items-center gap-1">
-                  <Check className="h-3 w-3" /> Ollama connected — installed models
+                  <Check className="h-3 w-3" /> Connected — installed models
                 </p>
-                <div className="space-y-1.5">
-                  {ollamaModels.map((m) => (
-                    <div key={m.name} className="flex items-center justify-between text-sm" data-testid={`model-installed-${m.name}`}>
-                      <span className="font-mono text-foreground text-xs">{m.name}</span>
-                      <span className="text-muted-foreground text-xs">{m.size}</span>
-                    </div>
-                  ))}
-                </div>
+                {ollamaModels.map((m) => (
+                  <div key={m.name} className="flex items-center justify-between text-xs mt-1">
+                    <span className="font-mono">{m.name}</span>
+                    <span className="text-muted-foreground">{m.size}</span>
+                  </div>
+                ))}
               </div>
             )}
-
-            {/* Pull from UI (only works when Ollama is connected) */}
-            <p className="text-xs text-muted-foreground mb-3">Or trigger a pull remotely once Ollama is connected:</p>
             <div className="grid gap-2">
               {POPULAR_OLLAMA_MODELS.map((m) => {
                 const isInstalled = ollamaModels?.some((om) => om.name.startsWith(m.name.split(":")[0]));
                 const isPulling = pullingModel === m.name;
                 return (
-                  <div
-                    key={m.name}
-                    className="flex items-center justify-between px-4 py-3 rounded-xl border border-border bg-muted/20 hover:bg-muted/40 transition-colors"
-                    data-testid={`model-card-${m.name}`}
-                  >
+                  <div key={m.name} className="flex items-center justify-between px-4 py-3 rounded-xl border border-border bg-muted/20">
                     <div>
                       <div className="font-mono text-sm font-medium">{m.name}</div>
                       <div className="text-xs text-muted-foreground mt-0.5">{m.desc} · {m.size}</div>
                     </div>
                     {isInstalled ? (
-                      <span className="text-xs text-green-600 flex items-center gap-1">
-                        <Check className="h-3 w-3" /> Installed
-                      </span>
+                      <span className="text-xs text-green-600 flex items-center gap-1"><Check className="h-3 w-3" /> Installed</span>
                     ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handlePull(m.name)}
-                        disabled={isPulling || pullModel.isPending}
-                        data-testid={`button-pull-${m.name}`}
-                      >
-                        {isPulling ? (
-                          <RefreshCw className="h-3 w-3 animate-spin mr-1" />
-                        ) : (
-                          <Download className="h-3 w-3 mr-1" />
-                        )}
+                      <Button size="sm" variant="outline" onClick={() => handlePull(m.name)} disabled={isPulling || pullModel.isPending}>
+                        {isPulling ? <RefreshCw className="h-3 w-3 animate-spin mr-1" /> : <Download className="h-3 w-3 mr-1" />}
                         {isPulling ? "Pulling…" : "Pull"}
                       </Button>
                     )}

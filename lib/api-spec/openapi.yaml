@@ -226,6 +226,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProviderTestResult"
+  /settings/local/models:
+    get:
+      operationId: listLocalModels
+      tags: [settings]
+      summary: List locally installed AI models
+      responses:
+        "200":
+          description: List of local models
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LocalModel"
+  /settings/local/models/{name}:
+    delete:
+      operationId: deleteLocalModel
+      tags: [settings]
+      summary: Delete a local model
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Delete result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderTestResult"
 components:
   schemas:
     HealthStatus:
@@ -353,6 +385,16 @@ components:
       required: [name]
       properties:
         name:
+          type: string
+    LocalModel:
+      type: object
+      required: [name, size, path]
+      properties:
+        name:
+          type: string
+        size:
+          type: string
+        path:
           type: string
     ApiError:
       type: object
