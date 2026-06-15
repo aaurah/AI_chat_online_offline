@@ -1,7 +1,8 @@
 import { Link, useLocation } from "wouter";
 import { formatDistanceToNow } from "date-fns";
-import { Plus, MessageSquare, Trash2, X, BarChart2, Settings } from "lucide-react";
+import { Plus, MessageSquare, Trash2, X, BarChart2, Settings, LogOut } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useClerk, useUser } from "@clerk/react";
 import {
   useListConversations,
   useDeleteConversation,
@@ -35,6 +36,8 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number; onCl
   const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
   const { name: aiName } = useAiName();
+  const { signOut } = useClerk();
+  const { user } = useUser();
 
   const { data: conversations, isLoading } = useListConversations();
   const { data: stats } = useGetConversationStats();
@@ -158,6 +161,31 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number; onCl
             <span>AI Settings</span>
           </button>
         </Link>
+
+        {/* User profile + sign out */}
+        {user && (
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-sidebar-border/50">
+            <div className="flex items-center gap-2 min-w-0">
+              {user.imageUrl ? (
+                <img src={user.imageUrl} alt="" className="w-6 h-6 rounded-full shrink-0 object-cover" />
+              ) : (
+                <div className="w-6 h-6 rounded-full shrink-0 bg-primary/20 flex items-center justify-center text-[10px] font-bold text-primary">
+                  {(user.firstName?.[0] ?? user.emailAddresses?.[0]?.emailAddress?.[0] ?? "?").toUpperCase()}
+                </div>
+              )}
+              <span className="text-xs text-sidebar-foreground/60 truncate">
+                {user.firstName ?? user.emailAddresses?.[0]?.emailAddress ?? "Account"}
+              </span>
+            </div>
+            <button
+              onClick={() => signOut({ redirectUrl: "/" })}
+              title="Sign out"
+              className="p-1.5 rounded-md text-sidebar-foreground/40 hover:text-sidebar-foreground hover:bg-sidebar-accent/50 transition-colors shrink-0"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
     </>
   );
