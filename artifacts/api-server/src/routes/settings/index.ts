@@ -5,6 +5,8 @@ import {
   testProviderConnection,
   listOllamaModels,
   pullOllamaModel,
+  getAiName,
+  setAiName,
 } from "../../lib/ai-provider.js";
 import {
   listLocalModels,
@@ -34,6 +36,20 @@ router.post("/provider/test", async (_req, res) => {
   res.json(result);
 });
 
+// GET /settings/ai-name
+router.get("/ai-name", async (_req, res) => {
+  const name = await getAiName();
+  res.json({ name });
+});
+
+// PUT /settings/ai-name
+router.put("/ai-name", async (req, res) => {
+  const { name } = req.body as { name?: string };
+  if (!name?.trim()) { res.status(400).json({ error: "name required" }); return; }
+  await setAiName(name);
+  res.json({ name: name.trim() });
+});
+
 // GET /settings/ollama/models
 router.get("/ollama/models", async (_req, res) => {
   try {
@@ -53,15 +69,14 @@ router.post("/ollama/pull", async (req, res) => {
     res.json(result);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    res.json({ success: false, message: `Ollama not reachable: ${msg}. Make sure Ollama is running and the URL is correct in settings.` });
+    res.json({ success: false, message: `Ollama not reachable: ${msg}` });
   }
 });
 
 // GET /settings/local/models
 router.get("/local/models", (_req, res) => {
   try {
-    const models = listLocalModels();
-    res.json(models);
+    res.json(listLocalModels());
   } catch {
     res.json([]);
   }
@@ -69,29 +84,21 @@ router.get("/local/models", (_req, res) => {
 
 // DELETE /settings/local/models/:name
 router.delete("/local/models/:name", (req, res) => {
-  const result = deleteLocalModel(req.params.name);
-  res.json(result);
+  res.json(deleteLocalModel(req.params.name));
 });
 
-// POST /settings/local/models/download — fire and forget, returns immediately
+// POST /settings/local/models/download — fire and forget
 router.post("/local/models/download", (req, res) => {
   const { modelUrl } = req.body as { modelUrl?: string };
   if (!modelUrl) { res.status(400).json({ error: "modelUrl required" }); return; }
 
-  const key = modelUrl;
+  const existing = downloadStatus.get(modelUrl);
+  if (existing && !existing.done) { res.json({ started: true, already: true }); return; }
 
-  // If already running, just return current status
-  const existing = downloadStatus.get(key);
-  if (existing && !existing.done) {
-    res.json({ started: true, already: true });
-    return;
-  }
-
-  // Reset status and kick off background download immediately
-  downloadStatus.set(key, { progress: 0, total: 0, done: false });
+  downloadStatus.set(modelUrl, { progress: 0, total: 0, done: false });
 
   downloadLocalModel(modelUrl).then((result) => {
-    downloadStatus.set(key, {
+    downloadStatus.set(modelUrl, {
       progress: result.success ? 1 : 0,
       total: 1,
       done: true,
@@ -99,14 +106,13 @@ router.post("/local/models/download", (req, res) => {
     });
   }).catch((err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
-    downloadStatus.set(key, { progress: 0, total: 0, done: true, error: msg });
+    downloadStatus.set(modelUrl, { progress: 0, total: 0, done: true, error: msg });
   });
 
-  // Respond immediately — frontend polls /download-status
   res.json({ started: true });
 });
 
-// GET /settings/local/models/download-status — poll for progress
+// GET /settings/local/models/download-status
 router.get("/local/models/download-status", (_req, res) => {
   const result: Record<string, { progress: number; total: number; done: boolean; pct: number; error?: string }> = {};
   for (const [key, val] of downloadStatus.entries()) {

@@ -22,35 +22,19 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useTheme, type Theme } from "@/components/ThemeProvider";
+import { useAiName } from "@/hooks/use-ai-name";
 
-const THEMES: { id: Theme; label: string; title: string; bg: string; ring: string }[] = [
-  {
-    id: "light",
-    label: "Li",
-    title: "Light",
-    bg: "bg-amber-50 border border-amber-200",
-    ring: "ring-amber-400",
-  },
-  {
-    id: "dark-blue",
-    label: "Bl",
-    title: "Dark Blue",
-    bg: "bg-[#111827] border border-[#1f2d45]",
-    ring: "ring-blue-500",
-  },
-  {
-    id: "amoled",
-    label: "AM",
-    title: "AMOLED Black",
-    bg: "bg-black border border-[#1a1a1a]",
-    ring: "ring-neutral-400",
-  },
+const THEMES: { id: Theme; title: string; bg: string; ring: string }[] = [
+  { id: "light",     title: "Light",       bg: "bg-amber-50 border border-amber-200",     ring: "ring-amber-400"   },
+  { id: "dark-blue", title: "Dark Blue",   bg: "bg-[#111827] border border-[#1f2d45]",    ring: "ring-blue-500"    },
+  { id: "amoled",    title: "AMOLED Black",bg: "bg-black border border-[#1a1a1a]",        ring: "ring-neutral-400" },
 ];
 
 export function Sidebar({ currentId, onCloseMobile }: { currentId?: number; onCloseMobile: () => void }) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
+  const { name: aiName } = useAiName();
 
   const { data: conversations, isLoading } = useListConversations();
   const { data: stats } = useGetConversationStats();
@@ -69,13 +53,8 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number; onCl
     <>
       {/* Header */}
       <div className="p-4 shrink-0 flex items-center justify-between">
-        <h1 className="font-serif text-xl font-bold tracking-tight text-sidebar-primary">Claude</h1>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="md:hidden text-sidebar-foreground hover:bg-sidebar-accent"
-          onClick={onCloseMobile}
-        >
+        <h1 className="font-serif text-xl font-bold tracking-tight text-sidebar-primary">{aiName}</h1>
+        <Button variant="ghost" size="icon" className="md:hidden text-sidebar-foreground hover:bg-sidebar-accent" onClick={onCloseMobile}>
           <X className="h-5 w-5" />
         </Button>
       </div>
@@ -100,15 +79,11 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number; onCl
         ) : (
           conversations?.map((conv) => (
             <Link key={conv.id} href={`/c/${conv.id}`}>
-              <div
-                className={`
-                  group flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer
-                  transition-colors text-sm
-                  ${currentId === conv.id
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent/50"}
-                `}
-              >
+              <div className={`group flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer transition-colors text-sm ${
+                currentId === conv.id
+                  ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                  : "text-sidebar-foreground hover:bg-sidebar-accent/50"
+              }`}>
                 <div className="flex items-center gap-3 overflow-hidden">
                   <MessageSquare className={`h-4 w-4 shrink-0 ${currentId === conv.id ? "text-sidebar-primary" : "text-sidebar-foreground/60"}`} />
                   <div className="truncate">
@@ -121,26 +96,18 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number; onCl
 
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <button
-                      className="p-1.5 rounded-md hover:bg-sidebar-border text-sidebar-foreground/50 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100 shrink-0"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <button className="p-1.5 rounded-md hover:bg-sidebar-border text-sidebar-foreground/50 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100 shrink-0" onClick={(e) => e.stopPropagation()}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </AlertDialogTrigger>
                   <AlertDialogContent className="bg-popover border-border">
                     <AlertDialogHeader>
                       <AlertDialogTitle>Delete conversation?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        This action cannot be undone. This will permanently delete this conversation and all its messages.
-                      </AlertDialogDescription>
+                      <AlertDialogDescription>This action cannot be undone.</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction
-                        onClick={(e) => { e.preventDefault(); deleteMutation.mutate({ id: conv.id }); }}
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                      >
+                      <AlertDialogAction onClick={(e) => { e.preventDefault(); deleteMutation.mutate({ id: conv.id }); }} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
                         Delete
                       </AlertDialogAction>
                     </AlertDialogFooter>
@@ -178,28 +145,17 @@ export function Sidebar({ currentId, onCloseMobile }: { currentId?: number; onCl
           <span className="text-[10px] uppercase tracking-widest text-sidebar-foreground/40 font-medium">Theme</span>
           <div className="flex items-center gap-1.5">
             {THEMES.map((t) => (
-              <button
-                key={t.id}
-                title={t.title}
-                onClick={() => setTheme(t.id)}
-                className={`
-                  w-5 h-5 rounded-full transition-all
-                  ${t.bg}
-                  ${theme === t.id ? `ring-2 ring-offset-1 ring-offset-sidebar ${t.ring} scale-110` : "opacity-60 hover:opacity-100"}
-                `}
+              <button key={t.id} title={t.title} onClick={() => setTheme(t.id)}
+                className={`w-5 h-5 rounded-full transition-all ${t.bg} ${theme === t.id ? `ring-2 ring-offset-1 ring-offset-sidebar ${t.ring} scale-110` : "opacity-60 hover:opacity-100"}`}
               />
             ))}
           </div>
         </div>
 
         <Link href="/settings">
-          <button
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground transition-colors"
-            data-testid="link-settings"
-            onClick={onCloseMobile}
-          >
+          <button className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-sidebar-foreground/60 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground transition-colors" data-testid="link-settings" onClick={onCloseMobile}>
             <Settings className="h-3.5 w-3.5" />
-            <span>AI Provider Settings</span>
+            <span>AI Settings</span>
           </button>
         </Link>
       </div>

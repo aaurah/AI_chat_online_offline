@@ -10,12 +10,14 @@ import {
 } from "@workspace/api-client-react";
 import { ChatInput } from "./ChatInput";
 import { MessageBubble } from "./MessageBubble";
+import { useAiName } from "@/hooks/use-ai-name";
 
 export function ChatArea({ conversationId }: { conversationId?: number }) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const { name: aiName } = useAiName();
 
   const [streamingContent, setStreamingContent] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
@@ -41,13 +43,8 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
     messagesEndRef.current?.scrollIntoView({ behavior });
   }, []);
 
-  useEffect(() => {
-    scrollToBottom("smooth");
-  }, [conversation?.messages?.length, isStreaming, scrollToBottom]);
-
-  useEffect(() => {
-    if (streamingContent) scrollToBottom("smooth");
-  }, [streamingContent, scrollToBottom]);
+  useEffect(() => { scrollToBottom("smooth"); }, [conversation?.messages?.length, isStreaming, scrollToBottom]);
+  useEffect(() => { if (streamingContent) scrollToBottom("smooth"); }, [streamingContent, scrollToBottom]);
 
   const handleSendMessage = async (content: string) => {
     let targetConvId = conversationId;
@@ -78,8 +75,7 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        const text = decoder.decode(value);
-        for (const line of text.split("\n")) {
+        for (const line of decoder.decode(value).split("\n")) {
           if (!line.startsWith("data: ")) continue;
           try {
             const json = JSON.parse(line.slice(6));
@@ -98,17 +94,14 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
     } catch {
       setIsStreaming(false);
       setOptimisticMessage(null);
-      if (targetConvId) {
-        queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId) });
-      }
+      if (targetConvId) queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId) });
     }
   };
 
-  /* ── Empty / new-chat state ─────────────────────────── */
+  /* ── Empty state ──────────────────────────────────────── */
   if (!conversationId && !optimisticMessage) {
     return (
       <div className="flex-1 flex flex-col min-h-0 h-full">
-        {/* Scrollable centre content */}
         <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center px-4 py-8">
           <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-5 shadow-sm">
             <svg className="w-7 h-7 sm:w-8 sm:h-8" viewBox="0 0 24 24" fill="none">
@@ -119,24 +112,22 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
             How can I help you today?
           </h2>
           <p className="text-muted-foreground text-center text-sm max-w-xs sm:max-w-md">
-            Writing, analysis, coding, math, and more.
+            {aiName} is ready — ask anything.
           </p>
         </div>
 
-        {/* Input pinned to bottom */}
         <div className="shrink-0 px-4 pb-4 pt-2 sm:px-6 sm:pb-6" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
           <div className="max-w-3xl mx-auto w-full">
-            <ChatInput onSend={handleSendMessage} disabled={isStreaming} />
+            <ChatInput onSend={handleSendMessage} disabled={isStreaming} aiName={aiName} />
           </div>
         </div>
       </div>
     );
   }
 
-  /* ── Active conversation ─────────────────────────────── */
+  /* ── Active conversation ──────────────────────────────── */
   return (
     <div className="flex-1 flex flex-col min-h-0 h-full relative">
-      {/* Messages scroll area */}
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto overscroll-contain">
         <div className="max-w-3xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-4 w-full flex flex-col gap-4 sm:gap-6">
           {isLoading && !optimisticMessage ? (
@@ -144,32 +135,15 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
           ) : (
             <>
               {conversation?.messages.map((msg) => (
-                <MessageBubble key={msg.id} message={msg} />
+                <MessageBubble key={msg.id} message={msg} aiName={aiName} />
               ))}
 
               {optimisticMessage && (
-                <MessageBubble
-                  message={{
-                    id: -1,
-                    role: "user",
-                    content: optimisticMessage,
-                    createdAt: new Date().toISOString(),
-                    conversationId: conversationId || -1,
-                  }}
-                />
+                <MessageBubble message={{ id: -1, role: "user", content: optimisticMessage, createdAt: new Date().toISOString(), conversationId: conversationId || -1 }} aiName={aiName} />
               )}
 
               {isStreaming && (
-                <MessageBubble
-                  message={{
-                    id: -2,
-                    role: "assistant",
-                    content: streamingContent,
-                    createdAt: new Date().toISOString(),
-                    conversationId: conversationId || -1,
-                  }}
-                  isStreaming={true}
-                />
+                <MessageBubble message={{ id: -2, role: "assistant", content: streamingContent, createdAt: new Date().toISOString(), conversationId: conversationId || -1 }} isStreaming aiName={aiName} />
               )}
 
               <div ref={messagesEndRef} className="h-1" />
@@ -178,15 +152,11 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
         </div>
       </div>
 
-      {/* Input — gradient fade + sticky bottom */}
-      <div
-        className="shrink-0 bg-gradient-to-t from-background via-background/95 to-transparent pt-8 px-3 sm:px-6"
-        style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
-      >
+      <div className="shrink-0 bg-gradient-to-t from-background via-background/95 to-transparent pt-8 px-3 sm:px-6" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         <div className="max-w-3xl mx-auto w-full">
-          <ChatInput onSend={handleSendMessage} disabled={isStreaming} />
+          <ChatInput onSend={handleSendMessage} disabled={isStreaming} aiName={aiName} />
           <p className="text-center text-[10px] text-muted-foreground mt-2">
-            AI can make mistakes — verify important information.
+            AI responses may not be accurate — always verify important information.
           </p>
         </div>
       </div>

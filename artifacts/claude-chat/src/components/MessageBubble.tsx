@@ -15,10 +15,7 @@ function CopyButton({ text }: { text: string }) {
     });
   };
   return (
-    <button
-      onClick={copy}
-      className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors px-1.5 py-0.5 rounded hover:bg-muted"
-    >
+    <button onClick={copy} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors px-1.5 py-0.5 rounded hover:bg-muted">
       {copied ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
       {copied ? "Copied" : "Copy"}
     </button>
@@ -48,14 +45,7 @@ function MarkdownContent({ content, isStreaming }: { content: string; isStreamin
             const isInline = !match && !codeStr.includes("\n");
 
             if (isInline) {
-              return (
-                <code
-                  className="bg-muted text-foreground px-1.5 py-0.5 rounded text-[0.8em] font-mono"
-                  {...props}
-                >
-                  {children}
-                </code>
-              );
+              return <code className="bg-muted text-foreground px-1.5 py-0.5 rounded text-[0.8em] font-mono" {...props}>{children}</code>;
             }
 
             return (
@@ -68,29 +58,19 @@ function MarkdownContent({ content, isStreaming }: { content: string; isStreamin
                   style={oneLight}
                   language={match?.[1] ?? "text"}
                   PreTag="div"
-                  customStyle={{
-                    margin: 0,
-                    borderRadius: 0,
-                    background: "hsl(var(--muted) / 0.3)",
-                    fontSize: "0.8rem",
-                    padding: "1rem",
-                  }}
+                  customStyle={{ margin: 0, borderRadius: 0, background: "hsl(var(--muted) / 0.3)", fontSize: "0.8rem", padding: "1rem" }}
                 >
                   {codeStr}
                 </SyntaxHighlighter>
               </div>
             );
           },
-          pre({ children }) {
-            return <>{children}</>;
-          },
+          pre({ children }) { return <>{children}</>; },
         }}
       >
         {content}
       </ReactMarkdown>
-      {isStreaming && (
-        <span className="inline-block w-0.5 h-4 bg-primary ml-0.5 animate-pulse align-middle" />
-      )}
+      {isStreaming && <span className="inline-block w-0.5 h-4 bg-primary ml-0.5 animate-pulse align-middle" />}
     </div>
   );
 }
@@ -98,9 +78,11 @@ function MarkdownContent({ content, isStreaming }: { content: string; isStreamin
 export function MessageBubble({
   message,
   isStreaming = false,
+  aiName = "AI",
 }: {
   message: Message;
   isStreaming?: boolean;
+  aiName?: string;
 }) {
   const isUser = message.role === "user";
   const [msgCopied, setMsgCopied] = useState(false);
@@ -122,10 +104,8 @@ export function MessageBubble({
               U
             </div>
           ) : (
-            <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shadow-sm">
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 13.5997 2.37562 15.1116 3.04346 16.4525C3.22094 16.8088 3.28001 17.2161 3.17712 17.6006L2.58151 19.8267C2.32295 20.793 3.20701 21.677 4.17335 21.4185L6.39939 20.8229C6.78393 20.72 7.19121 20.7791 7.54753 20.9565C8.88837 21.6244 10.4003 22 12 22Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+            <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shadow-sm text-[10px] font-bold tracking-tight" title={aiName}>
+              {aiName.slice(0, 2).toUpperCase()}
             </div>
           )}
         </div>
@@ -142,7 +122,7 @@ export function MessageBubble({
             </div>
           )}
 
-          {/* Copy — always visible on touch, hover on desktop */}
+          {/* Copy — always visible on touch, hover only on desktop */}
           {!isStreaming && message.content && (
             <div className="flex items-center gap-1 mt-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
               <button

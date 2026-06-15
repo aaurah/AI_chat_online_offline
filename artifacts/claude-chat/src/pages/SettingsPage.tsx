@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
-import { ArrowLeft, Check, X, RefreshCw, Download, Cpu, Key, Globe, Zap, Trash2, Server } from "lucide-react";
+import { ArrowLeft, Check, X, RefreshCw, Download, Cpu, Key, Globe, Zap, Trash2, Server, Sparkles } from "lucide-react";
+import { useAiName } from "@/hooks/use-ai-name";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -87,6 +88,7 @@ export default function SettingsPage() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { name: aiName, setName: setAiNameRemote } = useAiName();
 
   const { data: settings, isLoading } = useGetProviderSettings();
   const updateSettings = useUpdateProviderSettings();
@@ -100,9 +102,12 @@ export default function SettingsPage() {
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [ollamaUrl, setOllamaUrl] = useState("http://localhost:11434");
+  const [aiNameInput, setAiNameInput] = useState(aiName);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [pullingModel, setPullingModel] = useState<string | null>(null);
   const [downloads, setDownloads] = useState<Record<string, DownloadState>>({});
+
+  useEffect(() => { setAiNameInput(aiName); }, [aiName]);
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -222,18 +227,44 @@ export default function SettingsPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="border-b border-border sticky top-0 bg-background/95 backdrop-blur z-10">
-        <div className="max-w-2xl mx-auto px-6 py-4 flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => setLocation("/")} className="text-muted-foreground hover:text-foreground">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 py-4 flex items-center gap-4">
+          <Button variant="ghost" size="icon" onClick={() => setLocation("/")} className="text-muted-foreground hover:text-foreground shrink-0">
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="font-semibold text-base">AI Provider Settings</h1>
-            <p className="text-xs text-muted-foreground">Configure which AI powers your app for all users</p>
+            <h1 className="font-semibold text-base">AI Settings</h1>
+            <p className="text-xs text-muted-foreground">Configure your personal AI assistant</p>
           </div>
         </div>
       </div>
 
-      <div className="max-w-2xl mx-auto px-6 py-8 space-y-8">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
+
+        {/* AI Name */}
+        <section>
+          <div className="flex items-center gap-2 mb-4">
+            <Sparkles className="h-4 w-4 text-primary" />
+            <h2 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Your AI's Name</h2>
+          </div>
+          <div className="flex gap-2">
+            <Input
+              value={aiNameInput}
+              onChange={(e) => setAiNameInput(e.target.value)}
+              placeholder="e.g. ARIA, Nova, Sage…"
+              className="h-10 text-sm"
+              maxLength={20}
+              onKeyDown={(e) => { if (e.key === "Enter") { setAiNameRemote(aiNameInput); toast({ title: `AI renamed to ${aiNameInput || "ARIA"}` }); } }}
+            />
+            <Button
+              variant="outline"
+              className="shrink-0"
+              onClick={() => { setAiNameRemote(aiNameInput); toast({ title: `AI renamed to "${aiNameInput || "ARIA"}"` }); }}
+            >
+              Save name
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground mt-2">This name appears throughout the app. Default: <strong>ARIA</strong>.</p>
+        </section>
 
         {/* Provider Selection */}
         <section>

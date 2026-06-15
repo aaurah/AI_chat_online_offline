@@ -3,7 +3,7 @@ import OpenAI from "openai";
 import { db } from "@workspace/db";
 import { settingsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { streamLocalResponse, listLocalModels } from "./local-llm.js";
+import { streamLocalResponse, listLocalModels, bestLocalModel } from "./local-llm.js";
 
 export type Provider = "anthropic" | "openai" | "ollama" | "local";
 
@@ -13,6 +13,7 @@ export interface ProviderConfig {
   apiKey?: string;
   ollamaUrl: string;
   hasApiKey: boolean;
+  aiName: string;
 }
 
 export interface ChatMessage {
@@ -27,19 +28,6 @@ const DEFAULT_MODELS: Record<Provider, string> = {
   local: "",
 };
 
-export async function getProviderConfig(): Promise<ProviderConfig> {
-  const rows = await db.select().from(settingsTable);
-  const map: Record<string, string> = {};
-  for (const row of rows) map[row.key] = row.value;
-
-  const provider = (map["provider"] as Provider) ?? "local";
-  const model = map["model"] ?? DEFAULT_MODELS[provider];
-  const apiKey = map["api_key"] ?? undefined;
-  const ollamaUrl = map["ollama_url"] ?? "http://localhost:11434";
-
-  return { provider, model, apiKey, ollamaUrl, hasApiKey: !!apiKey };
-}
-
 async function upsertSetting(key: string, value: string) {
   await db
     .insert(settingsTable)
@@ -47,25 +35,54 @@ async function upsertSetting(key: string, value: string) {
     .onConflictDoUpdate({ target: settingsTable.key, set: { value, updatedAt: new Date() } });
 }
 
+async function getSettingsMap(): Promise<Record<string, string>> {
+  const rows = await db.select().from(settingsTable);
+  const map: Record<string, string> = {};
+  for (const row of rows) map[row.key] = row.value;
+  return map;
+}
+
+export async function getProviderConfig(): Promise<ProviderConfig> {
+  const map = await getSettingsMap();
+  const provider = (map["provider"] as Provider) ?? "local";
+  return {
+    provider,
+    model: map["model"] ?? DEFAULT_MODELS[provider],
+    apiKey: map["api_key"] ?? undefined,
+    ollamaUrl: map["ollama_url"] ?? "http://localhost:11434",
+    hasApiKey: !!map["api_key"],
+    aiName: map["ai_name"] ?? "ARIA",
+  };
+}
+
 export async function saveProviderConfig(input: Partial<ProviderConfig> & { apiKey?: string }) {
   if (input.provider) await upsertSetting("provider", input.provider);
   if (input.model !== undefined) await upsertSetting("model", input.model);
   if (input.apiKey !== undefined) await upsertSetting("api_key", input.apiKey);
   if (input.ollamaUrl) await upsertSetting("ollama_url", input.ollamaUrl);
+  if (input.aiName !== undefined) await upsertSetting("ai_name", input.aiName);
 }
 
-export async function streamAIResponse(
+export async function getAiName(): Promise<string> {
+  const map = await getSettingsMap();
+  return map["ai_name"] ?? "ARIA";
+}
+
+export async function setAiName(name: string): Promise<void> {
+  await upsertSetting("ai_name", name.trim() || "ARIA");
+}
+
+// ── Core streaming ────────────────────────────────────────────────────────────
+
+async function streamCloudProvider(
+  config: ProviderConfig,
   messages: ChatMessage[],
   onChunk: (text: string) => void
 ): Promise<string> {
-  const config = await getProviderConfig();
   let full = "";
 
-  if (config.provider === "local") {
-    return streamLocalResponse(messages, config.model, onChunk);
-
-  } else if (config.provider === "anthropic") {
-    if (!config.apiKey) throw new Error("No Anthropic API key configured");
+  if (config.provider === "anthropic") {
+    if (!config.apiKey) throw new Error("No Anthropic API key configured.");
     const client = new Anthropic({ apiKey: config.apiKey });
     const stream = client.messages.stream({
       model: config.model,
@@ -80,7 +97,7 @@ export async function streamAIResponse(
     }
 
   } else if (config.provider === "openai") {
-    if (!config.apiKey) throw new Error("No OpenAI API key configured");
+    if (!config.apiKey) throw new Error("No OpenAI API key configured.");
     const client = new OpenAI({ apiKey: config.apiKey });
     const stream = await client.chat.completions.create({
       model: config.model,
@@ -108,6 +125,38 @@ export async function streamAIResponse(
   return full;
 }
 
+export async function streamAIResponse(
+  messages: ChatMessage[],
+  onChunk: (text: string) => void
+): Promise<string> {
+  const config = await getProviderConfig();
+
+  // Local AI — always available, no fallback needed
+  if (config.provider === "local") {
+    return streamLocalResponse(messages, config.model, onChunk);
+  }
+
+  // Cloud providers — attempt first, then fall back to local if available
+  try {
+    return await streamCloudProvider(config, messages, onChunk);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const localModel = bestLocalModel();
+
+    if (localModel) {
+      // Silent fallback with a brief notice
+      const notice = `> ⚠️ **${config.provider} unavailable** (${errMsg.slice(0, 80)}). Falling back to local AI.\n\n`;
+      onChunk(notice);
+      return notice + await streamLocalResponse(messages, localModel, onChunk);
+    }
+
+    // No fallback — rethrow so the caller surfaces the error
+    throw err;
+  }
+}
+
+// ── Provider test ─────────────────────────────────────────────────────────────
+
 export async function testProviderConnection(): Promise<{ success: boolean; message: string }> {
   try {
     const config = await getProviderConfig();
@@ -123,21 +172,13 @@ export async function testProviderConnection(): Promise<{ success: boolean; mess
     } else if (config.provider === "anthropic") {
       if (!config.apiKey) return { success: false, message: "No Anthropic API key set" };
       const client = new Anthropic({ apiKey: config.apiKey });
-      await client.messages.create({
-        model: config.model,
-        max_tokens: 10,
-        messages: [{ role: "user", content: "hi" }],
-      });
+      await client.messages.create({ model: config.model, max_tokens: 10, messages: [{ role: "user", content: "hi" }] });
       return { success: true, message: `Connected to Anthropic (${config.model})` };
 
     } else if (config.provider === "openai") {
       if (!config.apiKey) return { success: false, message: "No OpenAI API key set" };
       const client = new OpenAI({ apiKey: config.apiKey });
-      await client.chat.completions.create({
-        model: config.model,
-        messages: [{ role: "user", content: "hi" }],
-        max_tokens: 10,
-      });
+      await client.chat.completions.create({ model: config.model, messages: [{ role: "user", content: "hi" }], max_tokens: 10 });
       return { success: true, message: `Connected to OpenAI (${config.model})` };
 
     } else if (config.provider === "ollama") {
@@ -148,10 +189,11 @@ export async function testProviderConnection(): Promise<{ success: boolean; mess
 
     return { success: false, message: "Unknown provider" };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { success: false, message: msg };
+    return { success: false, message: err instanceof Error ? err.message : String(err) };
   }
 }
+
+// ── Ollama helpers ────────────────────────────────────────────────────────────
 
 export async function listOllamaModels(): Promise<{ name: string; size: string; modified: string }[]> {
   const config = await getProviderConfig();
