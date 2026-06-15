@@ -88,12 +88,43 @@ function MarkdownContent({ content, isStreaming }: { content: string; isStreamin
   );
 }
 
+type Attachment = { type: string; mediaType: string; data: string };
+
+function AttachmentRow({ attachments }: { attachments: Attachment[] }) {
+  const [lightbox, setLightbox] = useState<string | null>(null);
+  const images = attachments.filter((a) => a.type === "image");
+  if (!images.length) return null;
+  return (
+    <>
+      <div className="flex flex-wrap gap-2 mb-2">
+        {images.map((a, i) => (
+          <button key={i} onClick={() => setLightbox(`data:${a.mediaType};base64,${a.data}`)} className="focus:outline-none group">
+            <img
+              src={`data:${a.mediaType};base64,${a.data}`}
+              alt={`attachment ${i + 1}`}
+              className="h-32 max-w-[200px] object-cover rounded-xl border border-border shadow-sm group-hover:opacity-90 transition-opacity cursor-zoom-in"
+            />
+          </button>
+        ))}
+      </div>
+      {lightbox && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 cursor-zoom-out"
+          onClick={() => setLightbox(null)}
+        >
+          <img src={lightbox} alt="Full size" className="max-h-[90vh] max-w-[90vw] rounded-xl shadow-2xl object-contain" />
+        </div>
+      )}
+    </>
+  );
+}
+
 export function MessageBubble({
   message,
   isStreaming = false,
   aiName = "AI",
 }: {
-  message: Message;
+  message: Message & { attachments?: Attachment[] | null };
   isStreaming?: boolean;
   aiName?: string;
 }) {
@@ -101,17 +132,12 @@ export function MessageBubble({
   const [reaction, setReaction] = useState<"like" | "dislike" | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const attachments = (message.attachments as Attachment[] | null) ?? [];
 
-  const toggleReaction = (val: "like" | "dislike") => {
-    setReaction((prev) => (prev === val ? null : val));
-  };
+  const toggleReaction = (val: "like" | "dislike") => setReaction((prev) => (prev === val ? null : val));
 
   const toggleSpeech = () => {
-    if (speaking) {
-      window.speechSynthesis.cancel();
-      setSpeaking(false);
-      return;
-    }
+    if (speaking) { window.speechSynthesis.cancel(); setSpeaking(false); return; }
     const utt = new SpeechSynthesisUtterance(message.content);
     utt.onend = () => setSpeaking(false);
     utt.onerror = () => setSpeaking(false);
@@ -126,9 +152,7 @@ export function MessageBubble({
         {/* Avatar */}
         <div className="shrink-0 pt-1">
           {isUser ? (
-            <div className="w-7 h-7 rounded-full bg-secondary text-secondary-foreground flex items-center justify-center font-semibold text-xs shadow-sm ring-1 ring-border/40">
-              U
-            </div>
+            <div className="w-7 h-7 rounded-full bg-secondary text-secondary-foreground flex items-center justify-center font-semibold text-xs shadow-sm ring-1 ring-border/40">U</div>
           ) : (
             <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shadow-sm text-[10px] font-bold tracking-tight" title={aiName}>
               {aiName.slice(0, 2).toUpperCase()}
@@ -139,8 +163,9 @@ export function MessageBubble({
         {/* Bubble + Actions */}
         <div className={`flex flex-col ${isUser ? "items-end" : "items-start"} min-w-0`}>
           {isUser ? (
-            <div className="bg-secondary text-secondary-foreground rounded-2xl rounded-tr-sm px-4 py-3 shadow-sm ring-1 ring-border/30 text-sm leading-relaxed whitespace-pre-wrap break-words">
-              {message.content}
+            <div className="bg-secondary text-secondary-foreground rounded-2xl rounded-tr-sm px-4 py-3 shadow-sm ring-1 ring-border/30 text-sm leading-relaxed">
+              {attachments.length > 0 && <AttachmentRow attachments={attachments} />}
+              {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
             </div>
           ) : (
             <div className="text-foreground w-full">
@@ -149,20 +174,12 @@ export function MessageBubble({
           )}
 
           {/* Action bar */}
-          {!isStreaming && message.content && (
-            <div className={`flex items-center gap-0.5 mt-1.5
-              opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity
-              ${isUser ? "flex-row-reverse" : "flex-row"}`}
-            >
-              {/* Copy */}
-              <CopyButton text={message.content} />
-
-              {/* TTS */}
+          {!isStreaming && (message.content || attachments.length > 0) && (
+            <div className={`flex items-center gap-0.5 mt-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity ${isUser ? "flex-row-reverse" : "flex-row"}`}>
+              {message.content && <CopyButton text={message.content} />}
               <ActionBtn onClick={toggleSpeech} title={speaking ? "Stop" : "Read aloud"} active={speaking} activeClass="bg-blue-500/15 text-blue-500">
                 {speaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
               </ActionBtn>
-
-              {/* Like / Dislike — only on AI messages */}
               {!isUser && (
                 <>
                   <ActionBtn onClick={() => toggleReaction("like")} title="Good response" active={reaction === "like"} activeClass="bg-green-500/15 text-green-500">

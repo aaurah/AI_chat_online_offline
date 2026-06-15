@@ -38,7 +38,7 @@ export function bestLocalModel(): string | null {
 
 async function getLlamaInstance(): Promise<LlamaInstance> {
   if (!llamaInstance) {
-    llamaInstance = await getLlama({ gpu: "off" });
+    llamaInstance = await getLlama({ gpu: undefined });
   }
   return llamaInstance;
 }

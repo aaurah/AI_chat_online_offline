@@ -37,8 +37,15 @@ export interface ConversationWithMessages {
   messages: Message[];
 }
 
+export interface Attachment {
+  type: string;
+  mediaType: string;
+  data: string;
+}
+
 export interface MessageInput {
   content: string;
+  attachments?: Attachment[];
 }
 
 export interface ConversationStats {

@@ -102,7 +102,12 @@ export const SendMessageParams = zod.object({
 })
 
 export const SendMessageBody = zod.object({
-  "content": zod.string()
+  "content": zod.string(),
+  "attachments": zod.array(zod.object({
+  "type": zod.string(),
+  "mediaType": zod.string(),
+  "data": zod.string()
+})).optional()
 })
 
 

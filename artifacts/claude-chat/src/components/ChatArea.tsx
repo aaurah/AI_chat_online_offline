@@ -8,20 +8,26 @@ import {
   getListConversationsQueryKey,
   getGetConversationStatsQueryKey,
 } from "@workspace/api-client-react";
-import { ChatInput } from "./ChatInput";
+import { ChatInput, type PendingAttachment } from "./ChatInput";
 import { MessageBubble } from "./MessageBubble";
 import { useAiName } from "@/hooks/use-ai-name";
+
+type Attachment = { type: string; mediaType: string; data: string };
+
+interface OptimisticMsg {
+  content: string;
+  attachments: Attachment[];
+}
 
 export function ChatArea({ conversationId }: { conversationId?: number }) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const { name: aiName } = useAiName();
 
   const [streamingContent, setStreamingContent] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
-  const [optimisticMessage, setOptimisticMessage] = useState<string | null>(null);
+  const [optimisticMsg, setOptimisticMsg] = useState<OptimisticMsg | null>(null);
 
   const { data: conversation, isLoading } = useGetConversation(conversationId!, {
     query: {
@@ -46,17 +52,23 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
   useEffect(() => { scrollToBottom("smooth"); }, [conversation?.messages?.length, isStreaming, scrollToBottom]);
   useEffect(() => { if (streamingContent) scrollToBottom("smooth"); }, [streamingContent, scrollToBottom]);
 
-  const handleSendMessage = async (content: string) => {
+  const handleSendMessage = async (content: string, pendingAttachments: PendingAttachment[]) => {
     let targetConvId = conversationId;
 
     if (!targetConvId) {
-      const title = content.length > 40 ? content.substring(0, 40) + "…" : content;
+      const title = content.length > 40 ? content.substring(0, 40) + "…" : content || "Image";
       const newConv = await createMutation.mutateAsync({ data: { title } });
       targetConvId = newConv.id;
       setLocation(`/c/${targetConvId}`);
     }
 
-    setOptimisticMessage(content);
+    const attachments: Attachment[] = pendingAttachments.map((a) => ({
+      type: a.type,
+      mediaType: a.mediaType,
+      data: a.data,
+    }));
+
+    setOptimisticMsg({ content, attachments });
     setIsStreaming(true);
     setStreamingContent("");
 
@@ -64,7 +76,7 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
       const res = await fetch(`/api/conversations/${targetConvId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, attachments: attachments.length > 0 ? attachments : undefined }),
       });
 
       if (!res.ok) throw new Error("Failed to send message");
@@ -83,7 +95,7 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
               queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId!) });
               queryClient.invalidateQueries({ queryKey: getGetConversationStatsQueryKey() });
               setIsStreaming(false);
-              setOptimisticMessage(null);
+              setOptimisticMsg(null);
               setStreamingContent("");
             } else if (json.content) {
               setStreamingContent((prev) => prev + json.content);
@@ -93,13 +105,13 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
       }
     } catch {
       setIsStreaming(false);
-      setOptimisticMessage(null);
+      setOptimisticMsg(null);
       if (targetConvId) queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId) });
     }
   };
 
   /* ── Empty state ──────────────────────────────────────── */
-  if (!conversationId && !optimisticMessage) {
+  if (!conversationId && !optimisticMsg) {
     return (
       <div className="flex-1 flex flex-col min-h-0 h-full">
         <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center px-4 py-8">
@@ -112,7 +124,7 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
             How can I help you today?
           </h2>
           <p className="text-muted-foreground text-center text-sm max-w-xs sm:max-w-md">
-            {aiName} is ready — ask anything.
+            {aiName} is ready — ask anything or attach an image.
           </p>
         </div>
 
@@ -128,9 +140,9 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
   /* ── Active conversation ──────────────────────────────── */
   return (
     <div className="flex-1 flex flex-col min-h-0 h-full relative">
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto overscroll-contain">
+      <div className="flex-1 overflow-y-auto overscroll-contain">
         <div className="max-w-3xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-4 w-full flex flex-col gap-4 sm:gap-6">
-          {isLoading && !optimisticMessage ? (
+          {isLoading && !optimisticMsg ? (
             <div className="flex justify-center p-8 text-muted-foreground text-sm">Loading…</div>
           ) : (
             <>
@@ -138,12 +150,26 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
                 <MessageBubble key={msg.id} message={msg} aiName={aiName} />
               ))}
 
-              {optimisticMessage && (
-                <MessageBubble message={{ id: -1, role: "user", content: optimisticMessage, createdAt: new Date().toISOString(), conversationId: conversationId || -1 }} aiName={aiName} />
+              {optimisticMsg && (
+                <MessageBubble
+                  message={{
+                    id: -1,
+                    role: "user",
+                    content: optimisticMsg.content,
+                    attachments: optimisticMsg.attachments,
+                    createdAt: new Date().toISOString(),
+                    conversationId: conversationId || -1,
+                  }}
+                  aiName={aiName}
+                />
               )}
 
               {isStreaming && (
-                <MessageBubble message={{ id: -2, role: "assistant", content: streamingContent, createdAt: new Date().toISOString(), conversationId: conversationId || -1 }} isStreaming aiName={aiName} />
+                <MessageBubble
+                  message={{ id: -2, role: "assistant", content: streamingContent, createdAt: new Date().toISOString(), conversationId: conversationId || -1 }}
+                  isStreaming
+                  aiName={aiName}
+                />
               )}
 
               <div ref={messagesEndRef} className="h-1" />

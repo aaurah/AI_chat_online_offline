@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { conversationsTable, messagesTable } from "@workspace/db";
+import type { Attachment } from "@workspace/db";
 import { eq, sql, desc, count } from "drizzle-orm";
 import { streamAIResponse } from "../../lib/ai-provider";
 import {
@@ -116,6 +117,7 @@ router.post("/:id/messages", async (req, res) => {
 
   const convId = paramParsed.data.id;
   const userContent = bodyParsed.data.content;
+  const attachments = bodyParsed.data.attachments ?? null;
 
   // Verify conversation exists
   const [conv] = await db
@@ -124,8 +126,18 @@ router.post("/:id/messages", async (req, res) => {
     .where(eq(conversationsTable.id, convId));
   if (!conv) { res.status(404).json({ error: "Not found" }); return; }
 
-  // Save user message
-  await db.insert(messagesTable).values({ conversationId: convId, role: "user", content: userContent });
+  // Save user message with attachments
+  const storedAttachments: Attachment[] | null = attachments?.map((a) => ({
+    type: "image" as const,
+    mediaType: a.mediaType,
+    data: a.data,
+  })) ?? null;
+  await db.insert(messagesTable).values({
+    conversationId: convId,
+    role: "user",
+    content: userContent,
+    attachments: storedAttachments,
+  });
 
   // Update conversation updatedAt
   await db.update(conversationsTable)
@@ -146,7 +158,7 @@ router.post("/:id/messages", async (req, res) => {
 
   try {
     const fullResponse = await streamAIResponse(
-      history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+      history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content, attachments: m.attachments })),
       (chunk) => {
         res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
       }

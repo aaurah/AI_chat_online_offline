@@ -321,12 +321,26 @@ components:
         createdAt:
           type: string
           format: date-time
+    Attachment:
+      type: object
+      required: [type, mediaType, data]
+      properties:
+        type:
+          type: string
+        mediaType:
+          type: string
+        data:
+          type: string
     MessageInput:
       type: object
       required: [content]
       properties:
         content:
           type: string
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attachment"
     ConversationStats:
       type: object
       required: [totalConversations, totalMessages, todayConversations]

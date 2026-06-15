@@ -4,6 +4,7 @@ import { db } from "@workspace/db";
 import { settingsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { streamLocalResponse, listLocalModels, bestLocalModel } from "./local-llm.js";
+import type { Attachment } from "@workspace/db";
 
 export type Provider = "anthropic" | "openai" | "ollama" | "local";
 
@@ -19,6 +20,7 @@ export interface ProviderConfig {
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  attachments?: Attachment[] | null;
 }
 
 const DEFAULT_MODELS: Record<Provider, string> = {
@@ -72,7 +74,33 @@ export async function setAiName(name: string): Promise<void> {
   await upsertSetting("ai_name", name.trim() || "ARIA");
 }
 
-// ── Core streaming ────────────────────────────────────────────────────────────
+// ── Vision helpers ─────────────────────────────────────────────────────────────
+
+function buildAnthropicContent(text: string, attachments?: Attachment[] | null): Anthropic.MessageParam["content"] {
+  if (!attachments?.length) return text;
+  const blocks: Anthropic.ContentBlockParam[] = attachments.map((a) => ({
+    type: "image",
+    source: {
+      type: "base64",
+      media_type: a.mediaType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+      data: a.data,
+    },
+  }));
+  blocks.push({ type: "text", text });
+  return blocks;
+}
+
+function buildOpenAIContent(text: string, attachments?: Attachment[] | null): OpenAI.Chat.ChatCompletionContentPart[] | string {
+  if (!attachments?.length) return text;
+  const parts: OpenAI.Chat.ChatCompletionContentPart[] = attachments.map((a) => ({
+    type: "image_url",
+    image_url: { url: `data:${a.mediaType};base64,${a.data}` },
+  }));
+  parts.push({ type: "text", text });
+  return parts;
+}
+
+// ── Core streaming ─────────────────────────────────────────────────────────────
 
 async function streamCloudProvider(
   config: ProviderConfig,
@@ -87,7 +115,10 @@ async function streamCloudProvider(
     const stream = client.messages.stream({
       model: config.model,
       max_tokens: 8192,
-      messages: messages.map((m) => ({ role: m.role, content: m.content })),
+      messages: messages.map((m) => ({
+        role: m.role,
+        content: buildAnthropicContent(m.content, m.attachments),
+      })),
     });
     for await (const event of stream) {
       if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
@@ -101,7 +132,12 @@ async function streamCloudProvider(
     const client = new OpenAI({ apiKey: config.apiKey });
     const stream = await client.chat.completions.create({
       model: config.model,
-      messages: messages.map((m) => ({ role: m.role, content: m.content })),
+      messages: messages.map((m) => {
+        if (m.role === "user") {
+          return { role: "user" as const, content: buildOpenAIContent(m.content, m.attachments) };
+        }
+        return { role: "assistant" as const, content: m.content };
+      }),
       stream: true,
     });
     for await (const chunk of stream) {
@@ -113,7 +149,10 @@ async function streamCloudProvider(
     const client = new OpenAI({ baseURL: `${config.ollamaUrl}/v1`, apiKey: "ollama" });
     const stream = await client.chat.completions.create({
       model: config.model,
-      messages: messages.map((m) => ({ role: m.role, content: m.content })),
+      messages: messages.map((m) => ({
+        role: m.role,
+        content: m.content, // Ollama vision depends on model; send text only for reliability
+      })),
       stream: true,
     });
     for await (const chunk of stream) {
@@ -131,9 +170,16 @@ export async function streamAIResponse(
 ): Promise<string> {
   const config = await getProviderConfig();
 
-  // Local AI — always available, no fallback needed
+  // Local AI — strip image data, add a notice if images were attached
   if (config.provider === "local") {
-    return streamLocalResponse(messages, config.model, onChunk);
+    const hasImages = messages.some((m) => m.attachments?.length);
+    const textMessages = messages.map((m) => ({ role: m.role, content: m.content }));
+    if (hasImages) {
+      const notice = "> 📷 *Image analysis is not supported by the local AI model. Responding to text only.*\n\n";
+      onChunk(notice);
+      return notice + await streamLocalResponse(textMessages, config.model, onChunk);
+    }
+    return streamLocalResponse(textMessages, config.model, onChunk);
   }
 
   // Cloud providers — attempt first, then fall back to local if available
@@ -144,18 +190,17 @@ export async function streamAIResponse(
     const localModel = bestLocalModel();
 
     if (localModel) {
-      // Silent fallback with a brief notice
       const notice = `> ⚠️ **${config.provider} unavailable** (${errMsg.slice(0, 80)}). Falling back to local AI.\n\n`;
       onChunk(notice);
-      return notice + await streamLocalResponse(messages, localModel, onChunk);
+      const textMessages = messages.map((m) => ({ role: m.role, content: m.content }));
+      return notice + await streamLocalResponse(textMessages, localModel, onChunk);
     }
 
-    // No fallback — rethrow so the caller surfaces the error
     throw err;
   }
 }
 
-// ── Provider test ─────────────────────────────────────────────────────────────
+// ── Provider test ──────────────────────────────────────────────────────────────
 
 export async function testProviderConnection(): Promise<{ success: boolean; message: string }> {
   try {
@@ -193,7 +238,7 @@ export async function testProviderConnection(): Promise<{ success: boolean; mess
   }
 }
 
-// ── Ollama helpers ────────────────────────────────────────────────────────────
+// ── Ollama helpers ─────────────────────────────────────────────────────────────
 
 export async function listOllamaModels(): Promise<{ name: string; size: string; modified: string }[]> {
   const config = await getProviderConfig();

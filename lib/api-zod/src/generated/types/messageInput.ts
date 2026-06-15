@@ -5,7 +5,9 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { Attachment } from './attachment';
 
 export interface MessageInput {
   content: string;
+  attachments?: Attachment[];
 }
