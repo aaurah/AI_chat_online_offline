@@ -142,9 +142,9 @@ export function MessageBubble({
             </div>
           )}
 
-          {/* Copy + timestamp row — shown on hover */}
+          {/* Copy — always visible on touch, hover on desktop */}
           {!isStreaming && message.content && (
-            <div className="flex items-center gap-1 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="flex items-center gap-1 mt-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
               <button
                 onClick={copyMessage}
                 className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors px-1.5 py-0.5 rounded hover:bg-muted"

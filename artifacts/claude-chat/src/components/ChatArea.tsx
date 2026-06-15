@@ -1,12 +1,12 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { 
-  useGetConversation, 
+import {
+  useGetConversation,
   getGetConversationQueryKey,
   useCreateConversation,
   getListConversationsQueryKey,
-  getGetConversationStatsQueryKey
+  getGetConversationStatsQueryKey,
 } from "@workspace/api-client-react";
 import { ChatInput } from "./ChatInput";
 import { MessageBubble } from "./MessageBubble";
@@ -15,17 +15,17 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
   const [streamingContent, setStreamingContent] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [optimisticMessage, setOptimisticMessage] = useState<string | null>(null);
 
-  // Fetch conversation if ID is present
   const { data: conversation, isLoading } = useGetConversation(conversationId!, {
     query: {
       enabled: !!conversationId,
-      queryKey: getGetConversationQueryKey(conversationId!)
-    }
+      queryKey: getGetConversationQueryKey(conversationId!),
+    },
   });
 
   const createMutation = useCreateConversation({
@@ -33,47 +33,44 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getListConversationsQueryKey() });
         queryClient.invalidateQueries({ queryKey: getGetConversationStatsQueryKey() });
-      }
-    }
+      },
+    },
   });
 
-  // Auto-scroll to bottom
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
+    messagesEndRef.current?.scrollIntoView({ behavior });
+  }, []);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [conversation?.messages, streamingContent, optimisticMessage]);
+    scrollToBottom("smooth");
+  }, [conversation?.messages?.length, isStreaming, scrollToBottom]);
+
+  useEffect(() => {
+    if (streamingContent) scrollToBottom("smooth");
+  }, [streamingContent, scrollToBottom]);
 
   const handleSendMessage = async (content: string) => {
     let targetConvId = conversationId;
 
-    // 1. Create conversation if needed
     if (!targetConvId) {
-      const title = content.length > 40 ? content.substring(0, 40) + "..." : content;
+      const title = content.length > 40 ? content.substring(0, 40) + "…" : content;
       const newConv = await createMutation.mutateAsync({ data: { title } });
       targetConvId = newConv.id;
-      // Navigate to new conversation URL without full reload
       setLocation(`/c/${targetConvId}`);
     }
 
-    // 2. Set optimistic user message
     setOptimisticMessage(content);
     setIsStreaming(true);
     setStreamingContent("");
 
     try {
-      // 3. Send message and start SSE stream
       const res = await fetch(`/api/conversations/${targetConvId}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content })
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
       });
 
-      if (!res.ok) {
-        throw new Error("Failed to send message");
-      }
+      if (!res.ok) throw new Error("Failed to send message");
 
       const reader = res.body!.getReader();
       const decoder = new TextDecoder();
@@ -81,113 +78,116 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        
         const text = decoder.decode(value);
-        const lines = text.split('\n');
-        
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const json = JSON.parse(line.slice(6));
-              if (json.done) {
-                // Stream complete, invalidate queries to get final messages
-                queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId!) });
-                queryClient.invalidateQueries({ queryKey: getGetConversationStatsQueryKey() });
-                setIsStreaming(false);
-                setOptimisticMessage(null);
-                setStreamingContent("");
-              } else if (json.content) {
-                setStreamingContent(prev => prev + json.content);
-              }
-            } catch (e) {
-              console.error("Failed to parse SSE line:", line);
+        for (const line of text.split("\n")) {
+          if (!line.startsWith("data: ")) continue;
+          try {
+            const json = JSON.parse(line.slice(6));
+            if (json.done) {
+              queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId!) });
+              queryClient.invalidateQueries({ queryKey: getGetConversationStatsQueryKey() });
+              setIsStreaming(false);
+              setOptimisticMessage(null);
+              setStreamingContent("");
+            } else if (json.content) {
+              setStreamingContent((prev) => prev + json.content);
             }
-          }
+          } catch { /* skip malformed */ }
         }
       }
-    } catch (error) {
-      console.error("Streaming error:", error);
+    } catch {
       setIsStreaming(false);
       setOptimisticMessage(null);
-      // Fallback invalidation
       if (targetConvId) {
         queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId) });
       }
     }
   };
 
+  /* ── Empty / new-chat state ─────────────────────────── */
   if (!conversationId && !optimisticMessage) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-4">
-        <div className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-6 shadow-sm">
-          <svg className="w-8 h-8" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 13.5997 2.37562 15.1116 3.04346 16.4525C3.22094 16.8088 3.28001 17.2161 3.17712 17.6006L2.58151 19.8267C2.32295 20.793 3.20701 21.677 4.17335 21.4185L6.39939 20.8229C6.78393 20.72 7.19121 20.7791 7.54753 20.9565C8.88837 21.6244 10.4003 22 12 22Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
+      <div className="flex-1 flex flex-col min-h-0 h-full">
+        {/* Scrollable centre content */}
+        <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center px-4 py-8">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-5 shadow-sm">
+            <svg className="w-7 h-7 sm:w-8 sm:h-8" viewBox="0 0 24 24" fill="none">
+              <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 13.5997 2.37562 15.1116 3.04346 16.4525C3.22094 16.8088 3.28001 17.2161 3.17712 17.6006L2.58151 19.8267C2.32295 20.793 3.20701 21.677 4.17335 21.4185L6.39939 20.8229C6.78393 20.72 7.19121 20.7791 7.54753 20.9565C8.88837 21.6244 10.4003 22 12 22Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-serif font-medium text-foreground mb-2 text-center">
+            How can I help you today?
+          </h2>
+          <p className="text-muted-foreground text-center text-sm max-w-xs sm:max-w-md">
+            Writing, analysis, coding, math, and more.
+          </p>
         </div>
-        <h2 className="text-2xl font-serif font-medium text-foreground mb-2">How can I help you today?</h2>
-        <p className="text-muted-foreground text-center max-w-md mb-8">
-          I can help you with writing, analysis, coding, math, and more.
-        </p>
-        
-        <div className="w-full max-w-3xl px-4 mt-auto">
-          <ChatInput onSend={handleSendMessage} disabled={isStreaming} />
+
+        {/* Input pinned to bottom */}
+        <div className="shrink-0 px-4 pb-4 pt-2 sm:px-6 sm:pb-6" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
+          <div className="max-w-3xl mx-auto w-full">
+            <ChatInput onSend={handleSendMessage} disabled={isStreaming} />
+          </div>
         </div>
       </div>
     );
   }
 
+  /* ── Active conversation ─────────────────────────────── */
   return (
-    <div className="flex-1 flex flex-col h-full relative">
-      <div className="flex-1 overflow-y-auto pt-6 pb-32">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 w-full flex flex-col gap-6">
+    <div className="flex-1 flex flex-col min-h-0 h-full relative">
+      {/* Messages scroll area */}
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto overscroll-contain">
+        <div className="max-w-3xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-4 w-full flex flex-col gap-4 sm:gap-6">
           {isLoading && !optimisticMessage ? (
-            <div className="flex justify-center p-8 text-muted-foreground">Loading...</div>
+            <div className="flex justify-center p-8 text-muted-foreground text-sm">Loading…</div>
           ) : (
             <>
               {conversation?.messages.map((msg) => (
                 <MessageBubble key={msg.id} message={msg} />
               ))}
-              
-              {/* Optimistic User Message */}
+
               {optimisticMessage && (
-                <MessageBubble 
-                  message={{ 
-                    id: -1, 
-                    role: "user", 
-                    content: optimisticMessage, 
+                <MessageBubble
+                  message={{
+                    id: -1,
+                    role: "user",
+                    content: optimisticMessage,
                     createdAt: new Date().toISOString(),
-                    conversationId: conversationId || -1
-                  }} 
+                    conversationId: conversationId || -1,
+                  }}
                 />
               )}
-              
-              {/* Streaming Assistant Message */}
+
               {isStreaming && (
-                <MessageBubble 
-                  message={{ 
-                    id: -2, 
-                    role: "assistant", 
-                    content: streamingContent, 
+                <MessageBubble
+                  message={{
+                    id: -2,
+                    role: "assistant",
+                    content: streamingContent,
                     createdAt: new Date().toISOString(),
-                    conversationId: conversationId || -1
-                  }} 
+                    conversationId: conversationId || -1,
+                  }}
                   isStreaming={true}
                 />
               )}
-              
-              <div ref={messagesEndRef} />
+
+              <div ref={messagesEndRef} className="h-1" />
             </>
           )}
         </div>
       </div>
-      
-      {/* Input Area Overlay */}
-      <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-background via-background to-transparent pb-6 pt-10 px-4 sm:px-6">
+
+      {/* Input — gradient fade + sticky bottom */}
+      <div
+        className="shrink-0 bg-gradient-to-t from-background via-background/95 to-transparent pt-8 px-3 sm:px-6"
+        style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+      >
         <div className="max-w-3xl mx-auto w-full">
           <ChatInput onSend={handleSendMessage} disabled={isStreaming} />
-          <div className="text-center text-[10px] text-muted-foreground mt-3">
-            Claude can make mistakes. Please verify information.
-          </div>
+          <p className="text-center text-[10px] text-muted-foreground mt-2">
+            AI can make mistakes — verify important information.
+          </p>
         </div>
       </div>
     </div>

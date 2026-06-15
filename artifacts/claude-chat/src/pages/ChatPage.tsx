@@ -1,30 +1,36 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useLocation, useParams } from "wouter";
+import { Menu, Plus, PenSquare } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useGetConversation } from "@workspace/api-client-react";
 
 export default function ChatPage() {
   const [, setLocation] = useLocation();
   const params = useParams();
   const conversationId = params.id ? parseInt(params.id, 10) : undefined;
-  
+
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const isMobile = useIsMobile();
 
-  // Close sidebar on mobile when navigating
+  const { data: conversation } = useGetConversation(conversationId!, {
+    query: {
+      enabled: !!conversationId,
+      queryKey: conversationId ? [`/api/conversations/${conversationId}`] : [],
+    },
+  });
+
   useEffect(() => {
-    if (isMobile) {
-      setSidebarOpen(false);
-    }
+    if (isMobile) setSidebarOpen(false);
   }, [conversationId, isMobile]);
 
   return (
-    <div className="flex h-screen w-full bg-background overflow-hidden relative">
-      {/* Mobile Sidebar Overlay */}
+    <div className="flex bg-background overflow-hidden" style={{ height: "100dvh" }}>
+      {/* Mobile backdrop */}
       {isMobile && sidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-black/50 z-40" 
+        <div
+          className="fixed inset-0 bg-black/60 z-40 backdrop-blur-sm"
           onClick={() => setSidebarOpen(false)}
         />
       )}
@@ -32,32 +38,42 @@ export default function ChatPage() {
       {/* Sidebar */}
       <div
         className={`
-          fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-300 ease-in-out
+          fixed inset-y-0 left-0 z-50 w-72 flex flex-col
           bg-sidebar text-sidebar-foreground border-r border-sidebar-border
-          flex flex-col
-          ${isMobile ? (sidebarOpen ? "translate-x-0" : "-translate-x-full") : "translate-x-0 static"}
+          transition-transform duration-300 ease-in-out
+          ${isMobile ? (sidebarOpen ? "translate-x-0" : "-translate-x-full") : "translate-x-0 static shrink-0"}
         `}
       >
         <Sidebar currentId={conversationId} onCloseMobile={() => setSidebarOpen(false)} />
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 bg-background relative h-full">
-        {/* Mobile header for opening sidebar */}
+      {/* Main */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* Mobile top bar */}
         {isMobile && (
-          <div className="h-12 border-b border-border flex items-center px-4 bg-background z-10 sticky top-0 shrink-0">
+          <div className="shrink-0 h-14 border-b border-border flex items-center justify-between px-3 bg-background z-10">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="text-foreground p-1 -ml-1 rounded-md hover:bg-muted"
+              className="w-10 h-10 flex items-center justify-center rounded-xl text-foreground hover:bg-muted active:bg-muted/70 transition-colors"
+              aria-label="Open menu"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+              <Menu className="h-5 w-5" />
             </button>
-            <span className="ml-3 font-medium truncate">
-               Claude Chat
+
+            <span className="font-semibold text-sm truncate max-w-[55%] text-center">
+              {conversation?.title ?? "Claude"}
             </span>
+
+            <button
+              onClick={() => setLocation("/")}
+              className="w-10 h-10 flex items-center justify-center rounded-xl text-foreground hover:bg-muted active:bg-muted/70 transition-colors"
+              aria-label="New chat"
+            >
+              <PenSquare className="h-5 w-5" />
+            </button>
           </div>
         )}
-        
+
         <ChatArea conversationId={conversationId} />
       </div>
     </div>
