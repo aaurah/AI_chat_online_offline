@@ -1,23 +1,38 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check, ThumbsUp, ThumbsDown, Volume2, VolumeX } from "lucide-react";
 import type { Message } from "@workspace/api-client-react";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
   return (
-    <button onClick={copy} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors px-1.5 py-0.5 rounded hover:bg-muted">
-      {copied ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
-      {copied ? "Copied" : "Copy"}
+    <ActionBtn
+      onClick={() => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}
+      title="Copy"
+    >
+      {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
+    </ActionBtn>
+  );
+}
+
+function ActionBtn({ onClick, title, active, activeClass, children }: {
+  onClick: () => void;
+  title: string;
+  active?: boolean;
+  activeClass?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      className={`flex items-center justify-center w-7 h-7 rounded-lg transition-all
+        ${active ? (activeClass ?? "bg-primary/15 text-primary") : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}
+    >
+      {children}
     </button>
   );
 }
@@ -43,11 +58,9 @@ function MarkdownContent({ content, isStreaming }: { content: string; isStreamin
             const match = /language-(\w+)/.exec(className ?? "");
             const codeStr = String(children).replace(/\n$/, "");
             const isInline = !match && !codeStr.includes("\n");
-
             if (isInline) {
               return <code className="bg-muted text-foreground px-1.5 py-0.5 rounded text-[0.8em] font-mono" {...props}>{children}</code>;
             }
-
             return (
               <div className="not-prose my-3 rounded-xl overflow-hidden border border-border shadow-sm">
                 <div className="flex items-center justify-between px-4 py-2 bg-muted/70 border-b border-border">
@@ -85,13 +98,26 @@ export function MessageBubble({
   aiName?: string;
 }) {
   const isUser = message.role === "user";
-  const [msgCopied, setMsgCopied] = useState(false);
+  const [reaction, setReaction] = useState<"like" | "dislike" | null>(null);
+  const [speaking, setSpeaking] = useState(false);
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
-  const copyMessage = () => {
-    navigator.clipboard.writeText(message.content).then(() => {
-      setMsgCopied(true);
-      setTimeout(() => setMsgCopied(false), 2000);
-    });
+  const toggleReaction = (val: "like" | "dislike") => {
+    setReaction((prev) => (prev === val ? null : val));
+  };
+
+  const toggleSpeech = () => {
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const utt = new SpeechSynthesisUtterance(message.content);
+    utt.onend = () => setSpeaking(false);
+    utt.onerror = () => setSpeaking(false);
+    utteranceRef.current = utt;
+    window.speechSynthesis.speak(utt);
+    setSpeaking(true);
   };
 
   return (
@@ -110,7 +136,7 @@ export function MessageBubble({
           )}
         </div>
 
-        {/* Bubble */}
+        {/* Bubble + Actions */}
         <div className={`flex flex-col ${isUser ? "items-end" : "items-start"} min-w-0`}>
           {isUser ? (
             <div className="bg-secondary text-secondary-foreground rounded-2xl rounded-tr-sm px-4 py-3 shadow-sm ring-1 ring-border/30 text-sm leading-relaxed whitespace-pre-wrap break-words">
@@ -122,16 +148,31 @@ export function MessageBubble({
             </div>
           )}
 
-          {/* Copy — always visible on touch, hover only on desktop */}
+          {/* Action bar */}
           {!isStreaming && message.content && (
-            <div className="flex items-center gap-1 mt-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-              <button
-                onClick={copyMessage}
-                className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors px-1.5 py-0.5 rounded hover:bg-muted"
-              >
-                {msgCopied ? <Check className="h-2.5 w-2.5 text-green-500" /> : <Copy className="h-2.5 w-2.5" />}
-                {msgCopied ? "Copied" : "Copy"}
-              </button>
+            <div className={`flex items-center gap-0.5 mt-1.5
+              opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity
+              ${isUser ? "flex-row-reverse" : "flex-row"}`}
+            >
+              {/* Copy */}
+              <CopyButton text={message.content} />
+
+              {/* TTS */}
+              <ActionBtn onClick={toggleSpeech} title={speaking ? "Stop" : "Read aloud"} active={speaking} activeClass="bg-blue-500/15 text-blue-500">
+                {speaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </ActionBtn>
+
+              {/* Like / Dislike — only on AI messages */}
+              {!isUser && (
+                <>
+                  <ActionBtn onClick={() => toggleReaction("like")} title="Good response" active={reaction === "like"} activeClass="bg-green-500/15 text-green-500">
+                    <ThumbsUp className="h-3.5 w-3.5" />
+                  </ActionBtn>
+                  <ActionBtn onClick={() => toggleReaction("dislike")} title="Bad response" active={reaction === "dislike"} activeClass="bg-red-500/15 text-red-500">
+                    <ThumbsDown className="h-3.5 w-3.5" />
+                  </ActionBtn>
+                </>
+              )}
             </div>
           )}
         </div>
