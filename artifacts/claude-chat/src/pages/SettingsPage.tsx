@@ -36,39 +36,137 @@ const PROVIDER_LABELS: Record<Provider, { name: string; desc: string; icon: stri
 };
 
 const LOCAL_MODELS = [
+  // ── Small (< 2 GB) ──────────────────────────────────────
   {
-    label: "Qwen 2.5 — 0.5B (tiny, fast)",
+    tier: "Small",
+    label: "Qwen 2.5 — 0.5B",
+    desc: "Fastest, lowest memory",
     modelUrl: "hf:Qwen/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf",
     fileName: "qwen2.5-0.5b-instruct-q4_k_m.gguf",
     size: "~350 MB",
-    badge: "Recommended",
+    ram: "~1 GB RAM",
+    badge: "",
   },
   {
-    label: "Qwen 2.5 — 1.5B (balanced)",
+    tier: "Small",
+    label: "Qwen 2.5 — 1.5B",
+    desc: "Great quality/speed ratio",
     modelUrl: "hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF/qwen2.5-1.5b-instruct-q4_k_m.gguf",
     fileName: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
     size: "~900 MB",
-    badge: "",
+    ram: "~2 GB RAM",
+    badge: "Recommended",
   },
   {
-    label: "Gemma 2 — 2B (Google)",
+    tier: "Small",
+    label: "Gemma 2 — 2B  (Google)",
+    desc: "Punches above its weight",
     modelUrl: "hf:bartowski/gemma-2-2b-it-GGUF/gemma-2-2b-it-Q4_K_M.gguf",
     fileName: "gemma-2-2b-it-Q4_K_M.gguf",
     size: "~1.5 GB",
+    ram: "~3 GB RAM",
     badge: "",
   },
   {
-    label: "Phi-3.5 Mini (Microsoft)",
+    tier: "Small",
+    label: "Phi-3.5 Mini  (Microsoft)",
+    desc: "Efficient reasoning model",
     modelUrl: "hf:bartowski/Phi-3.5-mini-instruct-GGUF/Phi-3.5-mini-instruct-Q4_K_M.gguf",
     fileName: "Phi-3.5-mini-instruct-Q4_K_M.gguf",
     size: "~2.2 GB",
+    ram: "~3.5 GB RAM",
     badge: "",
   },
   {
-    label: "Llama 3.2 — 3B (Meta)",
+    tier: "Small",
+    label: "Llama 3.2 — 3B  (Meta)",
+    desc: "Solid all-rounder",
     modelUrl: "hf:bartowski/Llama-3.2-3B-Instruct-GGUF/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
     fileName: "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
     size: "~2.0 GB",
+    ram: "~3 GB RAM",
+    badge: "",
+  },
+  // ── Medium (4–6 GB) ──────────────────────────────────────
+  {
+    tier: "Medium",
+    label: "Mistral 7B v0.3",
+    desc: "Strong reasoning & writing",
+    modelUrl: "hf:bartowski/Mistral-7B-Instruct-v0.3-GGUF/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+    fileName: "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+    size: "~4.4 GB",
+    ram: "~6 GB RAM",
+    badge: "",
+  },
+  {
+    tier: "Medium",
+    label: "Qwen 2.5 — 7B",
+    desc: "Top small-7B benchmark scores",
+    modelUrl: "hf:bartowski/Qwen2.5-7B-Instruct-GGUF/Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+    fileName: "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+    size: "~4.7 GB",
+    ram: "~6 GB RAM",
+    badge: "Best 7B",
+  },
+  {
+    tier: "Medium",
+    label: "Llama 3.1 — 8B  (Meta)",
+    desc: "Meta's flagship small model",
+    modelUrl: "hf:bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+    fileName: "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+    size: "~4.9 GB",
+    ram: "~6.5 GB RAM",
+    badge: "",
+  },
+  {
+    tier: "Medium",
+    label: "DeepSeek-R1 7B  (distilled)",
+    desc: "Reasoning-tuned, great for math/code",
+    modelUrl: "hf:bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf",
+    fileName: "DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf",
+    size: "~4.7 GB",
+    ram: "~6 GB RAM",
+    badge: "Best Coder",
+  },
+  {
+    tier: "Medium",
+    label: "Gemma 2 — 9B  (Google)",
+    desc: "Highly capable conversational AI",
+    modelUrl: "hf:bartowski/gemma-2-9b-it-GGUF/gemma-2-9b-it-Q4_K_M.gguf",
+    fileName: "gemma-2-9b-it-Q4_K_M.gguf",
+    size: "~5.8 GB",
+    ram: "~7.5 GB RAM",
+    badge: "",
+  },
+  // ── Large (9 GB+) ────────────────────────────────────────
+  {
+    tier: "Large",
+    label: "Qwen 2.5 — 14B",
+    desc: "Near GPT-4 quality on many tasks",
+    modelUrl: "hf:bartowski/Qwen2.5-14B-Instruct-GGUF/Qwen2.5-14B-Instruct-Q4_K_M.gguf",
+    fileName: "Qwen2.5-14B-Instruct-Q4_K_M.gguf",
+    size: "~9.3 GB",
+    ram: "~12 GB RAM",
+    badge: "Most Capable",
+  },
+  {
+    tier: "Large",
+    label: "DeepSeek-R1 14B  (distilled)",
+    desc: "Best local reasoning model",
+    modelUrl: "hf:bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF/DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf",
+    fileName: "DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf",
+    size: "~9.3 GB",
+    ram: "~12 GB RAM",
+    badge: "",
+  },
+  {
+    tier: "Large",
+    label: "Llama 3.3 — 70B  (Q2, Meta)",
+    desc: "Flagship quality — slow generation",
+    modelUrl: "hf:bartowski/Llama-3.3-70B-Instruct-GGUF/Llama-3.3-70B-Instruct-IQ2_M.gguf",
+    fileName: "Llama-3.3-70B-Instruct-IQ2_M.gguf",
+    size: "~25 GB",
+    ram: "~32 GB RAM",
     badge: "",
   },
 ];
@@ -437,63 +535,92 @@ export default function SettingsPage() {
             )}
 
             {/* Download catalogue */}
-            <p className="text-xs text-muted-foreground mb-3">
-              Download a model once — it stays on the server permanently, no internet needed to chat.
+            <p className="text-xs text-muted-foreground mb-4">
+              Download once — stays on the server permanently. No internet needed to chat.
             </p>
-            <div className="grid gap-2">
-              {LOCAL_MODELS.map((m) => {
-                const isInstalled = localModels?.some((lm) => lm.name === m.fileName);
-                const dl = downloads[m.modelUrl];
-                const isDownloading = dl && !dl.done;
 
-                return (
-                  <div key={m.modelUrl} className="px-4 py-3 rounded-xl border border-border bg-muted/20">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium truncate">{m.label}</span>
-                          {m.badge && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary shrink-0">{m.badge}</span>
+            {(["Small", "Medium", "Large"] as const).map((tier) => {
+              const tierModels = LOCAL_MODELS.filter((m) => m.tier === tier);
+              const tierColors = {
+                Small:  { dot: "bg-green-500",  label: "text-green-600 dark:text-green-400",  sub: "< 2 GB · instant responses" },
+                Medium: { dot: "bg-amber-500",  label: "text-amber-600 dark:text-amber-400",  sub: "4–6 GB · GPT-3.5 class quality" },
+                Large:  { dot: "bg-red-500",    label: "text-red-600   dark:text-red-400",    sub: "9 GB+ · near GPT-4 quality" },
+              }[tier];
+
+              return (
+                <div key={tier} className="mb-5">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${tierColors.dot}`} />
+                    <span className={`text-xs font-bold uppercase tracking-wide ${tierColors.label}`}>{tier}</span>
+                    <span className="text-[10px] text-muted-foreground">{tierColors.sub}</span>
+                  </div>
+                  <div className="grid gap-2">
+                    {tierModels.map((m) => {
+                      const isInstalled = localModels?.some((lm) => lm.name === m.fileName);
+                      const dl = downloads[m.modelUrl];
+                      const isDownloading = dl && !dl.done;
+
+                      return (
+                        <div key={m.modelUrl} className="px-4 py-3 rounded-xl border border-border bg-muted/20">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-medium">{m.label}</span>
+                                {m.badge && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary shrink-0">{m.badge}</span>
+                                )}
+                              </div>
+                              <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-2">
+                                <span>{m.desc}</span>
+                                <span className="opacity-40">·</span>
+                                <span className="font-mono">{m.size}</span>
+                                <span className="opacity-40">·</span>
+                                <span>{m.ram}</span>
+                              </div>
+                            </div>
+
+                            <div className="shrink-0">
+                              {isInstalled ? (
+                                <span className="text-xs text-green-600 flex items-center gap-1">
+                                  <Check className="h-3 w-3" /> Installed
+                                </span>
+                              ) : isDownloading ? (
+                                <span className="text-xs text-primary flex items-center gap-1 min-w-[52px]">
+                                  <RefreshCw className="h-3 w-3 animate-spin" /> {dl.progress}%
+                                </span>
+                              ) : dl?.error ? (
+                                <Button size="sm" variant="outline" onClick={() => handleDownloadLocal(m.modelUrl)} className="text-red-600">
+                                  Retry
+                                </Button>
+                              ) : (
+                                <Button size="sm" variant="outline" onClick={() => handleDownloadLocal(m.modelUrl)}>
+                                  <Download className="h-3 w-3 mr-1" /> Download
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isDownloading && (
+                            <div className="mt-2.5 space-y-1">
+                              <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                                <div
+                                  className="h-full bg-primary rounded-full transition-all duration-500"
+                                  style={{ width: `${dl.progress}%` }}
+                                />
+                              </div>
+                              <p className="text-[10px] text-muted-foreground">Downloading… {dl.progress}% complete. Large models can take several minutes.</p>
+                            </div>
+                          )}
+                          {dl?.error && (
+                            <p className="text-xs text-red-500 mt-1 truncate">{dl.error}</p>
                           )}
                         </div>
-                        <div className="text-xs text-muted-foreground mt-0.5">{m.size}</div>
-                      </div>
-
-                      {isInstalled ? (
-                        <span className="text-xs text-green-600 flex items-center gap-1 shrink-0">
-                          <Check className="h-3 w-3" /> Installed
-                        </span>
-                      ) : isDownloading ? (
-                        <span className="text-xs text-primary flex items-center gap-1 shrink-0">
-                          <RefreshCw className="h-3 w-3 animate-spin" /> {dl.progress}%
-                        </span>
-                      ) : dl?.error ? (
-                        <Button size="sm" variant="outline" onClick={() => handleDownloadLocal(m.modelUrl)} className="shrink-0 text-red-600">
-                          Retry
-                        </Button>
-                      ) : (
-                        <Button size="sm" variant="outline" onClick={() => handleDownloadLocal(m.modelUrl)} className="shrink-0">
-                          <Download className="h-3 w-3 mr-1" /> Download
-                        </Button>
-                      )}
-                    </div>
-
-                    {/* Progress bar */}
-                    {isDownloading && (
-                      <div className="mt-2 h-1.5 rounded-full bg-muted overflow-hidden">
-                        <div
-                          className="h-full bg-primary rounded-full transition-all duration-500"
-                          style={{ width: `${dl.progress}%` }}
-                        />
-                      </div>
-                    )}
-                    {dl?.error && (
-                      <p className="text-xs text-red-500 mt-1 truncate">{dl.error}</p>
-                    )}
+                      );
+                    })}
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
           </section>
         )}
 
