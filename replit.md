@@ -1,36 +1,54 @@
-# [Project name]
+# Own Claude — Multi-Provider AI Chat
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+Your own Claude-style AI chat app. You configure an AI provider once on the server, and all users of your app can chat without needing API keys.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- `pnpm --filter @workspace/api-server run dev` — run the API server (port 8080)
+- `pnpm --filter @workspace/claude-chat run dev` — run the frontend (port 20012)
 - `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
+- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- Required env: `DATABASE_URL` — Postgres connection string (auto-provisioned)
 
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9
+- Frontend: React + Vite, TailwindCSS, shadcn/ui, Wouter
 - API: Express 5
 - DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
+- AI: Anthropic SDK + OpenAI SDK (also used for Ollama's OpenAI-compatible API)
+- Validation: Zod, drizzle-zod
 - API codegen: Orval (from OpenAPI spec)
 - Build: esbuild (CJS bundle)
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `lib/api-spec/openapi.yaml` — API contract (source of truth)
+- `lib/db/src/schema/` — Drizzle table definitions (conversations, messages, settings)
+- `artifacts/api-server/src/routes/` — Express route handlers
+- `artifacts/api-server/src/lib/ai-provider.ts` — Multi-provider AI abstraction
+- `artifacts/claude-chat/src/pages/` — ChatPage, SettingsPage
+- `artifacts/claude-chat/src/components/` — Sidebar, ChatArea, ChatInput, MessageBubble
+
+## AI Providers
+
+Configure in the app at `/settings` or via `PUT /api/settings/provider`:
+
+| Provider | Requires | Mode |
+|---|---|---|
+| **Anthropic** | API key (console.anthropic.com) | Online |
+| **OpenAI** | API key (platform.openai.com) | Online |
+| **Ollama** | Ollama server URL | Offline/Local |
+
+For Ollama: run `ollama serve` on any machine, point the Ollama URL to it. Pull models (llama3.2, mistral, etc.) from the Settings page.
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
-
-## Product
-
-_Describe the high-level user-facing capabilities of this app once they exist._
+- Single API key stored server-side in `settings` table — users of the app never need their own key
+- Streaming via SSE (`text/event-stream`) — Orval can't generate typed hooks for SSE, so the frontend uses raw `fetch` + `ReadableStream`
+- Ollama uses OpenAI SDK with a custom `baseURL` since Ollama exposes an OpenAI-compatible `/v1` endpoint
+- Body schemas use entity-shaped names (`MessageInput` not `SendMessageBody`) to avoid Orval TS2308 collisions
 
 ## User preferences
 
@@ -38,8 +56,6 @@ _Populate as you build — explicit user instructions worth remembering across s
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- After any OpenAPI spec change, always run `pnpm --filter @workspace/api-spec run codegen` before touching the frontend
+- SSE endpoint (`POST /conversations/:id/messages`) returns `text/event-stream` — do NOT use the generated `useSendMessage` hook for this; use raw fetch
+- Ollama's GitHub releases are blocked in this environment — run Ollama externally and point the URL to it
