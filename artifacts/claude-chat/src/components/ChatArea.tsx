@@ -8,7 +8,7 @@ import {
   getListConversationsQueryKey,
   getGetConversationStatsQueryKey,
 } from "@workspace/api-client-react";
-import { ChatInput, type PendingAttachment } from "./ChatInput";
+import { ChatInput, type PendingAttachment, type QueuedMessage } from "./ChatInput";
 import { MessageBubble } from "./MessageBubble";
 import { useAiName } from "@/hooks/use-ai-name";
 
@@ -28,6 +28,11 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
   const [streamingContent, setStreamingContent] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [optimisticMsg, setOptimisticMsg] = useState<OptimisticMsg | null>(null);
+  const [queuedMsg, setQueuedMsg] = useState<QueuedMessage | null>(null);
+
+  // Keep a ref so the streaming loop can read the latest queued message on completion
+  const queuedMsgRef = useRef<QueuedMessage | null>(null);
+  useEffect(() => { queuedMsgRef.current = queuedMsg; }, [queuedMsg]);
 
   const { data: conversation, isLoading } = useGetConversation(conversationId!, {
     query: {
@@ -52,14 +57,18 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
   useEffect(() => { scrollToBottom("smooth"); }, [conversation?.messages?.length, isStreaming, scrollToBottom]);
   useEffect(() => { if (streamingContent) scrollToBottom("smooth"); }, [streamingContent, scrollToBottom]);
 
-  const handleSendMessage = async (content: string, pendingAttachments: PendingAttachment[]) => {
-    let targetConvId = conversationId;
+  const sendMessage = useCallback(async (
+    content: string,
+    pendingAttachments: PendingAttachment[],
+    targetConvId?: number
+  ): Promise<number | undefined> => {
+    let convId = targetConvId ?? conversationId;
 
-    if (!targetConvId) {
+    if (!convId) {
       const title = content.length > 40 ? content.substring(0, 40) + "…" : content || "Image";
       const newConv = await createMutation.mutateAsync({ data: { title } });
-      targetConvId = newConv.id;
-      setLocation(`/c/${targetConvId}`);
+      convId = newConv.id;
+      setLocation(`/c/${convId}`);
     }
 
     const attachments: Attachment[] = pendingAttachments.map((a) => ({
@@ -72,43 +81,63 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
     setIsStreaming(true);
     setStreamingContent("");
 
-    try {
-      const res = await fetch(`/api/conversations/${targetConvId}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content, attachments: attachments.length > 0 ? attachments : undefined }),
-      });
+    const res = await fetch(`/api/conversations/${convId}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content, attachments: attachments.length > 0 ? attachments : undefined }),
+    });
 
-      if (!res.ok) throw new Error("Failed to send message");
+    if (!res.ok) throw new Error("Failed to send message");
 
-      const reader = res.body!.getReader();
-      const decoder = new TextDecoder();
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        for (const line of decoder.decode(value).split("\n")) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const json = JSON.parse(line.slice(6));
-            if (json.done) {
-              queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId!) });
-              queryClient.invalidateQueries({ queryKey: getGetConversationStatsQueryKey() });
-              setIsStreaming(false);
-              setOptimisticMsg(null);
-              setStreamingContent("");
-            } else if (json.content) {
-              setStreamingContent((prev) => prev + json.content);
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const line of decoder.decode(value).split("\n")) {
+        if (!line.startsWith("data: ")) continue;
+        try {
+          const json = JSON.parse(line.slice(6));
+          if (json.done) {
+            queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(convId!) });
+            queryClient.invalidateQueries({ queryKey: getGetConversationStatsQueryKey() });
+            setIsStreaming(false);
+            setOptimisticMsg(null);
+            setStreamingContent("");
+
+            // Auto-fire queued message
+            const queued = queuedMsgRef.current;
+            if (queued) {
+              setQueuedMsg(null);
+              // Small delay so the final message renders first
+              setTimeout(() => {
+                sendMessage(queued.content, queued.attachments, convId).catch(() => {});
+              }, 150);
             }
-          } catch { /* skip malformed */ }
-        }
+          } else if (json.content) {
+            setStreamingContent((prev) => prev + json.content);
+          }
+        } catch { /* skip malformed */ }
       }
+    }
+
+    return convId;
+  }, [conversationId, createMutation, queryClient, setLocation]);
+
+  const handleSendMessage = useCallback(async (content: string, pendingAttachments: PendingAttachment[]) => {
+    try {
+      await sendMessage(content, pendingAttachments);
     } catch {
       setIsStreaming(false);
       setOptimisticMsg(null);
-      if (targetConvId) queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(targetConvId) });
+      if (conversationId) queryClient.invalidateQueries({ queryKey: getGetConversationQueryKey(conversationId) });
     }
-  };
+  }, [sendMessage, conversationId, queryClient]);
+
+  const handleQueue = useCallback((msg: QueuedMessage | null) => {
+    setQueuedMsg(msg);
+  }, []);
 
   /* ── Empty state ──────────────────────────────────────── */
   if (!conversationId && !optimisticMsg) {
@@ -130,7 +159,13 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
 
         <div className="shrink-0 px-4 pb-4 pt-2 sm:px-6 sm:pb-6" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
           <div className="max-w-3xl mx-auto w-full">
-            <ChatInput onSend={handleSendMessage} disabled={isStreaming} aiName={aiName} />
+            <ChatInput
+              onSend={handleSendMessage}
+              onQueue={handleQueue}
+              isStreaming={isStreaming}
+              queuedMsg={queuedMsg}
+              aiName={aiName}
+            />
           </div>
         </div>
       </div>
@@ -180,10 +215,18 @@ export function ChatArea({ conversationId }: { conversationId?: number }) {
 
       <div className="shrink-0 bg-gradient-to-t from-background via-background/95 to-transparent pt-8 px-3 sm:px-6" style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         <div className="max-w-3xl mx-auto w-full">
-          <ChatInput onSend={handleSendMessage} disabled={isStreaming} aiName={aiName} />
-          <p className="text-center text-[10px] text-muted-foreground mt-2">
-            AI responses may not be accurate — always verify important information.
-          </p>
+          <ChatInput
+            onSend={handleSendMessage}
+            onQueue={handleQueue}
+            isStreaming={isStreaming}
+            queuedMsg={queuedMsg}
+            aiName={aiName}
+          />
+          {!isStreaming && (
+            <p className="text-center text-[10px] text-muted-foreground mt-2">
+              AI responses may not be accurate — always verify important information.
+            </p>
+          )}
         </div>
       </div>
     </div>
